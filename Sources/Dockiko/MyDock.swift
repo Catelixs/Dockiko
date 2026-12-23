@@ -342,6 +342,20 @@ final class MyDock: ObservableObject {
 
     private var pendingRealDock: DispatchWorkItem?
 
+    /// Dockiko quits. The real Dock it hid comes back as it was; the next start hides it again.
+    func quitting() {
+        let waiting = pendingRealDock
+        pendingRealDock?.cancel()
+        pendingRealDock = nil
+        guard !AppInfo.isTest else { return }
+        let o = settings.values.myDock
+        if o.isOn && o.hidesRealDock, let before = o.realAutohideBefore {
+            RealDock.shared.putBack(autohide: before)
+        } else if let waiting, !RealDock.shared.isBusy {
+            waiting.perform()
+        }
+    }
+
     /// A moment later, and only the last wish: a switch flipped 50 times restarts the real Dock once, not 50 times.
     /// nil: nothing (any longer) to change.
     private func changeRealDock(autohide: Bool?) {

@@ -149,6 +149,13 @@ enum SelfTest {
         dock.removeSpacers()
         check("all spaces can be removed", dock.spacers == 0 && domain.appsInDock.count == 1)
 
+        let quitBefore = restarts
+        domain.write("autohide", true)
+        dock.putBack(autohide: false)
+        check("quitting puts the hidden Dock back, with one restart", (domain.read("autohide") as? Bool) == false && restarts == quitBefore + 1)
+        dock.putBack(autohide: false)
+        check("nothing to put back restarts nothing", restarts == quitBefore + 1)
+
         let none = RealDock(domain: domain, backupFile: folder.appendingPathComponent("none.plist")) {}
         none.restoreOriginal()
         check("without a copy nothing is changed, and it says so", none.message != nil && (domain.read("tilesize") as? Int) == 40)

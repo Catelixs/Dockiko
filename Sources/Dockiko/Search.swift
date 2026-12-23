@@ -292,6 +292,12 @@ final class Search: ObservableObject {
     @Published var selected = 0
     @Published private(set) var isVisible = false
     @Published private(set) var appearing = false
+    /// True while the index of macOS still looks for files, so "nothing found" waits until it is sure.
+    @Published private(set) var isLooking = false
+    /// The mouse only chooses a result after it really moved: a list that appears under a resting mouse must not
+    /// move the choice away from the best result (Return would then open something else).
+    private(set) var mouseMoved = false
+    private var moves: Any?
     private var panel: SearchPanel?
     private var fileQuery: NSMetadataQuery?
     private var fileResults: [SearchResult] = []
@@ -326,6 +332,7 @@ final class Search: ObservableObject {
         query = ""
         results = baseResults()
         selected = 0
+        mouseMoved = false
         isVisible = true
         appearing = false
         panel.makeKeyAndOrderFront(nil)
@@ -333,6 +340,10 @@ final class Search: ObservableObject {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
             return self.handle(event) ? nil : event
+        }
+        moves = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            if event.window === self?.panel { self?.mouseMoved = true }
+            return event
         }
     }
 
@@ -342,8 +353,11 @@ final class Search: ObservableObject {
         appearing = false
         fileQuery?.stop()
         fileQuery = nil
+        isLooking = false
         if let keys { NSEvent.removeMonitor(keys) }
         keys = nil
+        if let moves { NSEvent.removeMonitor(moves) }
+        moves = nil
         panel?.orderOut(nil)
     }
 
@@ -390,6 +404,7 @@ final class Search: ObservableObject {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             fileQuery?.stop()
+            isLooking = false
             fileResults = []
             results = baseResults()
             selected = 0
@@ -399,7 +414,8 @@ final class Search: ObservableObject {
         fileResults = fileResults.filter { $0.title.localizedCaseInsensitiveContains(text) }
         combine(text)
         // Also for something like "2024-12": it looks like a sum, but can be the name of a file.
-        guard settings.values.search.searchesFiles, text.count >= 2 else { fileQuery?.stop(); return }
+        guard settings.values.search.searchesFiles, text.count >= 2 else { fileQuery?.stop(); isLooking = false; return }
+        isLooking = true
         let item = DispatchWorkItem { [weak self] in self?.findFiles(text) }
         pending = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: item)
@@ -466,7 +482,7 @@ final class Search: ObservableObject {
         let query = NSMetadataQuery()
         // A whole page pasted in is no name of a file: the index gets at most the first 100 letters.
         let escaped = String(text.prefix(100)).replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "?", with: "")
-        guard !escaped.isEmpty else { return }
+        guard !escaped.isEmpty else { isLooking = false; return }
         query.predicate = NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(escaped)*")
         query.searchScopes = [NSMetadataQueryUserHomeScope]
         query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemContentModificationDateKey, ascending: false)]
@@ -477,10 +493,13 @@ final class Search: ObservableObject {
             query.disableUpdates()
             query.stop()
             guard let self, self.fileQuery === query, self.query.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return }
+            self.isLooking = false
             var found: [SearchResult] = []
             for index in 0..<min(query.resultCount, 60) {
                 guard let item = query.result(at: index) as? NSMetadataItem, let path = item.value(forAttribute: NSMetadataItemPathKey) as? String,
                       !path.hasSuffix(".app"), !path.contains("/Library/"), !path.contains("/."), !path.contains(".noindex/") else { continue }
+                // The index of macOS skips signs like "-": "saf" would find "links-afgerond". Only real matches.
+                guard (path as NSString).lastPathComponent.localizedStandardContains(text) else { continue }
                 let type = item.value(forAttribute: "kMDItemContentType") as? String
                 let folder = type == "public.folder"
                 let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -492,7 +511,7 @@ final class Search: ObservableObject {
             self.combine(text)
         }
         fileQuery = query
-        if !query.start() { fileQuery = nil }
+        if !query.start() { fileQuery = nil; isLooking = false }
     }
 
     func open(_ result: SearchResult, reveal: Bool = false) {
@@ -544,6 +563,7 @@ final class SearchPanel: NSPanel, NSWindowDelegate {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
+        acceptsMouseMovedEvents = true
         delegate = self
     }
     override var canBecomeKey: Bool { true }
@@ -576,6 +596,10 @@ struct SearchView: View {
                         }
                     }
                     Rectangle().fill(ink.opacity(0.12)).frame(height: 1).padding(.horizontal, 14)
+                } else if !search.isLooking, !search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(L("Nothing found. Try fewer letters, or another word."))
+                        .font(.system(size: 13)).foregroundColor(ink.opacity(0.6))
+                        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4)
                 }
                 field(ink: ink)
             }
@@ -634,7 +658,7 @@ struct SearchView: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ink.opacity(on ? 0.16 : 0)))
         .contentShape(Rectangle())
         .onTapGesture { search.open(result) }
-        .onHover { if $0 { search.selected = index } }
+        .onHover { if $0, search.mouseMoved { search.selected = index } }
         .id(result.id)
         .accessibilityLabel(result.title)
         .accessibilityAddTraits(.isButton)
@@ -664,7 +688,7 @@ struct SearchView: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ink.opacity(on ? 0.16 : 0)))
         .contentShape(Rectangle())
         .onTapGesture { search.open(result) }
-        .onHover { if $0 { search.selected = index } }
+        .onHover { if $0, search.mouseMoved { search.selected = index } }
         .id(result.id)
         .accessibilityLabel(result.title)
         .accessibilityAddTraits(.isButton)

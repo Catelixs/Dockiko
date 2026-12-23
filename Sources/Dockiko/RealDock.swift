@@ -208,6 +208,16 @@ final class RealDock: ObservableObject {
         finish()
     }
 
+    /// Dockiko quits while it hides the real Dock: the real Dock comes back at once, or it would stay hidden.
+    func putBack(autohide: Bool) {
+        domain.sync()
+        let now = (domain.read("autohide") as? NSNumber)?.boolValue ?? false
+        guard now != autohide else { return }
+        domain.write("autohide", autohide)
+        domain.sync()
+        restart()
+    }
+
     /// More spaces than this only fill the Dock with nothing.
     static let maxSpacers = 20
 

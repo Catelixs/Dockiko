@@ -100,7 +100,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let index = CommandLine.arguments.firstIndex(of: "--tab"), index + 1 < CommandLine.arguments.count, let tab = AppTab(rawValue: CommandLine.arguments[index + 1]) {
             openWindow(tab: tab)
         }
-        if CommandLine.arguments.contains("--search") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Search.shared.show() } }
+        if let index = CommandLine.arguments.firstIndex(of: "--search") {
+            let text = index + 1 < CommandLine.arguments.count ? CommandLine.arguments[index + 1] : ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                Search.shared.show()
+                if !text.hasPrefix("--") { Search.shared.query = text }
+            }
+        }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
@@ -116,7 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         RealDock.shared.reload()
     }
 
-    func applicationWillTerminate(_ notification: Notification) { settings.saveNow() }
+    func applicationWillTerminate(_ notification: Notification) {
+        MyDock.shared.quitting()
+        settings.saveNow()
+    }
 
     // MARK: Window
 

@@ -19,6 +19,7 @@ enum Translations {
         "At most %@ spaces.": "Hooguit %@ ruimtes.",
         "Match": "Match",
         "Find match": "Zoek een match",
+        "Nothing found. Try fewer letters, or another word.": "Niets gevonden. Probeer minder letters, of een ander woord.",
         "Colours from your wallpaper. Click again for another idea.": "Kleuren uit je achtergrond. Klik nog eens voor een ander idee.",
         "Change along with the wallpaper": "Verandert mee met de achtergrond",
         "Find match looks at the colours of your wallpaper, also a Velieko wallpaper, and makes a theme for My Dock and the search bar. Every click shows another idea.": "Zoek een match kijkt naar de kleuren van je achtergrond, ook van een Velieko-achtergrond, en maakt een thema voor Mijn Dock en de zoekbalk. Elke klik geeft een ander idee.",
