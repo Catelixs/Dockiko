@@ -396,6 +396,75 @@ struct DockPreview: View {
 
 // MARK: - My Dock
 
+/// What My Dock looks like right now, while you change it: the theme and the apps and folders in their order.
+struct DockEditorPreview: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        let my = settings.values.myDock
+        let dark = DockBackground.isDark(my.theme)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(my.entries) { entry in
+                    Group {
+                        if let path = entry.path {
+                            Image(nsImage: Apps.icon(path)).resizable().opacity(Apps.exists(path) ? 1 : 0.35)
+                        } else {
+                            FolderIcon(entry: entry, side: 34, dark: dark)
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                    .help(entry.name)
+                }
+                if my.entries.isEmpty {
+                    Text(L("Empty: add apps below.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(DockBackground(theme: my.theme, corner: 14))
+            .padding(.vertical, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The apps you have open now that are not in My Dock yet: one click puts them in.
+struct OpenNowRow: View {
+    let entries: [DockEntry]
+    @ObservedObject private var dock = MyDock.shared
+
+    var body: some View {
+        let kept = Set(entries.compactMap(\.path))
+        let open = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+            .compactMap { $0.bundleURL }.filter { $0.pathExtension == "app" && !kept.contains($0.path) }
+            .map(\.path)
+        let paths = Array(NSOrderedSet(array: open)) as? [String] ?? open
+        if !paths.isEmpty {
+            HStack(spacing: 8) {
+                Text(L("Open now:")).font(.callout).foregroundColor(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(paths, id: \.self) { path in
+                            Button { dock.keep(path) } label: {
+                                Image(nsImage: Apps.icon(path)).resizable().frame(width: 26, height: 26)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Image(systemName: "plus.circle.fill").font(.system(size: 11)).foregroundStyle(.white, Color.accent)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .help(L("Keep %@ in My Dock", Apps.name(of: path)))
+                            .accessibilityLabel(L("Keep %@ in My Dock", Apps.name(of: path)))
+                        }
+                    }
+                }
+                Button(L("Add all")) { MyDock.shared.add(paths.map { URL(fileURLWithPath: $0) }) }
+            }
+        }
+    }
+}
+
 struct MyDockPage: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var real = RealDock.shared
@@ -442,12 +511,42 @@ struct MyDockPage: View {
             HStack(spacing: 12) {
                 Button { MyDock.shared.findMatch() } label: { Label(L("Find match"), systemImage: "sparkle.magnifyingglass") }
                     .help(L("Colours from your wallpaper. Click again for another idea."))
+                if my.match != nil {
+                    Button { MyDock.shared.removeMatch() } label: { Label(L("Remove match"), systemImage: "trash") }
+                        .help(L("The Match theme goes away. Find match makes a new one."))
+                }
                 if my.theme == .match {
                     Toggle(L("Change along with the wallpaper"), isOn: settings.binding(\.myDock.followsWallpaper)).toggleStyle(.switch)
                 }
             }
             Text(L("Find match looks at the colours of your wallpaper, also a Velieko wallpaper, and makes a theme for My Dock and the search bar. Every click shows another idea."))
                 .font(.caption).foregroundColor(.secondary)
+        }
+        Card(title: L("Edit My Dock"), subtitle: L("Drag to change the order. You can also drop apps on My Dock itself.")) {
+            DockEditorPreview(settings: settings)
+            OpenNowRow(entries: my.entries)
+            List {
+                ForEach(my.entries) { entry in entryRow(entry) }
+                    .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .frame(height: min(max(Double(my.entries.count) * 44 + Double(openFolderHeight), 120), 420))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            HStack {
+                Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }
+                Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
+                Spacer()
+                Menu(L("More")) {
+                    Button(L("Save My Dock in a file…")) { MyDock.shared.exportDock() }
+                    Button(L("Import a Dock…")) { MyDock.shared.importDock() }
+                    Divider()
+                    Button(L("Start again with the apps of the real Dock")) {
+                        settings.change { $0.myDock.isFilled = false }
+                        MyDock.shared.turnOn()
+                    }
+                }
+                .fixedSize()
+            }
         }
         Card(title: L("Look and feel")) {
             Picker(L("Place on the screen"), selection: settings.binding(\.myDock.edge)) {
@@ -469,24 +568,6 @@ struct MyDockPage: View {
             if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
                 Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
                      button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
-            }
-        }
-        Card(title: L("Apps and folders"), subtitle: L("Drag to change the order. You can also drop apps on My Dock itself.")) {
-            List {
-                ForEach(my.entries) { entry in entryRow(entry) }
-                    .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
-            }
-            .listStyle(.inset(alternatesRowBackgrounds: true))
-            .frame(height: min(max(Double(my.entries.count) * 44 + Double(openFolderHeight), 120), 420))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            HStack {
-                Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }
-                Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
-                Spacer()
-                Button(L("Start again with the apps of the real Dock")) {
-                    settings.change { $0.myDock.isFilled = false }
-                    MyDock.shared.turnOn()
-                }
             }
         }
     }

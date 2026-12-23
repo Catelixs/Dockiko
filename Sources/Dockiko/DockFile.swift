@@ -1,0 +1,136 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// My Dock in a file, to keep it or to give it to someone else: the apps, the folders and the look.
+/// Only names and places of apps, nothing else of the Mac.
+struct DockFile: Codable {
+    static let kindName = "Dockiko Dock"
+    static let type = UTType(filenameExtension: "dockiko", conformingTo: .json) ?? .json
+    /// A Dock file is small; anything bigger is no Dock file.
+    static let maxBytes = 2_000_000
+
+    var kind = Self.kindName
+    var version = 1
+    var entries: [DockEntry]
+    var theme: DockTheme
+    var edge: DockEdge
+    var iconSize: Double
+    var magnifies: Bool
+    var bounces: Bool
+    var showsRunning: Bool
+    var match: MatchedLook?
+
+    init(_ my: MyDockSettings) {
+        (entries, theme, edge, iconSize, magnifies, bounces, showsRunning, match) =
+            (my.entries, my.theme, my.edge, my.iconSize, my.magnifies, my.bounces, my.showsRunning, my.match)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = MyDockSettings()
+        kind = c.value(.kind, "")
+        version = c.value(.version, 1)
+        entries = c.value(.entries, [DockEntry]())
+        theme = c.value(.theme, d.theme)
+        edge = c.value(.edge, d.edge)
+        iconSize = c.value(.iconSize, d.iconSize)
+        magnifies = c.value(.magnifies, d.magnifies)
+        bounces = c.value(.bounces, d.bounces)
+        showsRunning = c.value(.showsRunning, d.showsRunning)
+        match = c.value(.match, nil as MatchedLook?)
+    }
+
+    enum Problem: Error { case notADock, tooBig }
+
+    static func read(_ data: Data) throws -> DockFile {
+        guard data.count <= maxBytes else { throw Problem.tooBig }
+        guard let file = try? JSONDecoder().decode(DockFile.self, from: data), file.kind == kindName else { throw Problem.notADock }
+        return file
+    }
+
+    func data() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
+
+    /// Puts the file in My Dock. New ids, so nothing collides; only apps (paths ending in .app), at most 200.
+    func apply(to my: inout MyDockSettings) {
+        func isApp(_ path: String) -> Bool { path.hasPrefix("/") && path.hasSuffix(".app") }
+        my.entries = entries.compactMap { entry -> DockEntry? in
+            if let path = entry.path {
+                return isApp(path) ? DockEntry(name: entry.name.isEmpty ? Apps.name(of: path) : entry.name, path: path) : nil
+            }
+            return .folder(entry.name.isEmpty ? L("Folder") : entry.name, Array(entry.apps.filter(isApp).prefix(200)))
+        }
+        .prefix(200).map { $0 }
+        my.theme = theme
+        my.edge = edge
+        my.iconSize = iconSize.isFinite ? min(max(iconSize, MyDockSettings.sizes.lowerBound), MyDockSettings.sizes.upperBound) : my.iconSize
+        my.magnifies = magnifies
+        my.bounces = bounces
+        my.showsRunning = showsRunning
+        my.match = match
+        if my.theme == .match && my.match == nil { my.theme = .glass }
+        my.isFilled = true
+    }
+
+    /// Apps in the file that are not on this Mac.
+    var missing: Int {
+        let all = entries.compactMap(\.path) + entries.flatMap(\.apps)
+        return Set(all).filter { !Apps.exists($0) }.count
+    }
+}
+
+extension MyDock {
+    /// Saves My Dock in a file the user chooses.
+    func exportDock() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [DockFile.type]
+        panel.nameFieldStringValue = L("My Dock") + ".dockiko"
+        panel.prompt = L("Save")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try DockFile(AppSettings.shared.values.myDock).data().write(to: url, options: .atomic)
+            ViewState.shared.message = L("My Dock is saved. Someone else can open the file with Import a Dock.")
+        } catch {
+            ViewState.shared.message = L("My Dock could not be saved there. Try another folder.")
+        }
+    }
+
+    /// Opens a Dock file and, after asking, puts it in the place of My Dock.
+    func importDock() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [DockFile.type, .json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = L("Import")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let file: DockFile
+        do {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= DockFile.maxBytes else { throw DockFile.Problem.tooBig }
+            file = try DockFile.read(try Data(contentsOf: url))
+        } catch {
+            ViewState.shared.message = L("This file is not a Dock of Dockiko.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = L("Put this Dock in the place of My Dock?")
+        alert.informativeText = L("Your apps, folders and look of now are replaced. Save My Dock first if you want to keep it.")
+        alert.addButton(withTitle: L("Import"))
+        alert.addButton(withTitle: L("Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        AppSettings.shared.change { file.apply(to: &$0.myDock) }
+        let missing = file.missing
+        ViewState.shared.message = missing == 0 ? L("The Dock is imported.")
+            : L("The Dock is imported. %@ apps are not on this Mac; they stay in the list as not found.", "\(missing)")
+    }
+
+    /// Find match is not wanted any more: the match goes, and a theme that used it becomes Glass.
+    func removeMatch() {
+        AppSettings.shared.change { prefs in
+            if prefs.myDock.theme == .match { prefs.myDock.theme = .glass }
+            prefs.myDock.match = nil
+        }
+    }
+}

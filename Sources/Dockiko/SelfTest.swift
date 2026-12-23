@@ -22,6 +22,7 @@ enum SelfTest {
         realDock(folder)
         search()
         match()
+        dockFile()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
@@ -197,6 +198,25 @@ enum SelfTest {
         check("a gradient of Velieko gets a look", WallpaperSource.colours(["#04030F", "#140A34", "#3A1050"]).palette().map { $0.bottomLight < 0.2 } == true)
         let lost = try? JSONDecoder().decode(MyDockSettings.self, from: Data(#"{"theme":"match"}"#.utf8))
         check("the Match theme without a look falls back to Sun", lost?.theme == .sun)
+    }
+
+    private static func dockFile() {
+        var my = MyDockSettings()
+        my.entries = [.app("/System/Applications/Calendar.app"), .folder("Work", ["/System/Applications/Notes.app"])]
+        my.theme = .night
+        my.iconSize = 60
+        let data = (try? DockFile(my).data()) ?? Data()
+        var back = MyDockSettings()
+        if let file = try? DockFile.read(data) { file.apply(to: &back) }
+        check("a saved Dock comes back the same", back.entries.map(\.path) == my.entries.map(\.path) && back.entries[1].apps == my.entries[1].apps
+              && back.theme == .night && back.iconSize == 60 && back.entries[0].id != my.entries[0].id)
+        check("a file that is no Dock is refused", (try? DockFile.read(Data("{\"kind\":\"other\"}".utf8))) == nil && (try? DockFile.read(Data("nonsense".utf8))) == nil)
+        check("a huge file is refused", (try? DockFile.read(Data(count: DockFile.maxBytes + 1))) == nil)
+        let odd = Data(#"{"kind":"Dockiko Dock","entries":[{"name":"x","path":"/bin/rm"},{"name":"y","path":"/Applications/Safari.app"}],"theme":"match","iconSize":5000}"#.utf8)
+        var oddBack = MyDockSettings()
+        if let file = try? DockFile.read(odd) { file.apply(to: &oddBack) }
+        check("only apps come in, odd values stay in range", oddBack.entries.count == 1 && oddBack.entries[0].path == "/Applications/Safari.app"
+              && oddBack.theme == .glass && oddBack.iconSize == MyDockSettings.sizes.upperBound)
     }
 
     private static func search() {
