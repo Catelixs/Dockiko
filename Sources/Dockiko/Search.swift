@@ -258,8 +258,7 @@ enum AppIndex {
     }
 
     /// Higher is better; 0 is no match.
-    static func score(_ app: App, _ query: String) -> Int {
-        let q = query.lowercased()
+    static func score(_ app: App, lowered q: String) -> Int {
         if app.lower == q { return 1000 }
         if app.lower.hasPrefix(q) { return 900 - min(app.lower.count, 100) }
         if app.lower.split(separator: " ").contains(where: { $0.hasPrefix(q) }) { return 700 - min(app.lower.count, 100) }
@@ -412,8 +411,11 @@ final class Search: ObservableObject {
             list.append(SearchResult(id: "sum", kind: .sum, title: "= " + Calculator.format(value, dutch: dutch), subtitle: L("Return copies the answer")))
         }
         list += actions
+        // No app has a name this long; comparing a pasted page with every app would only make typing slow.
+        guard text.count <= 80 else { return list }
+        let query = text.lowercased()
         let found = apps.compactMap { app -> SearchResult? in
-            var score = AppIndex.score(app, text)
+            var score = AppIndex.score(app, lowered: query)
             guard score > 0 else { return nil }
             if let at = recent.firstIndex(of: app.path) { score += 150 - at * 5 }
             return SearchResult(id: "app:" + app.path, kind: .app, title: app.name, path: app.path, score: score)
@@ -434,6 +436,7 @@ final class Search: ObservableObject {
     /// Quick actions whose words match. With an empty text: a few useful ones.
     private func actions(for text: String) -> [SearchResult] {
         let q = text.lowercased()
+        guard q.count <= 80 else { return [] }
         func matches(_ words: [String]) -> Bool { q.isEmpty || words.contains { $0.lowercased().hasPrefix(q) || (q.count >= 3 && $0.lowercased().contains(q)) } }
         var list: [SearchResult] = []
         let my = settings.values.myDock.isOn
@@ -461,7 +464,8 @@ final class Search: ObservableObject {
     private func findFiles(_ text: String) {
         fileQuery?.stop()
         let query = NSMetadataQuery()
-        let escaped = text.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "?", with: "")
+        // A whole page pasted in is no name of a file: the index gets at most the first 100 letters.
+        let escaped = String(text.prefix(100)).replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "?", with: "")
         guard !escaped.isEmpty else { return }
         query.predicate = NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(escaped)*")
         query.searchScopes = [NSMetadataQueryUserHomeScope]

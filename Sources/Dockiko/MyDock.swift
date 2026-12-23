@@ -329,13 +329,28 @@ final class MyDock: ObservableObject {
                 let before = real.current.autohide
                 DispatchQueue.main.async { self.settings.change { $0.myDock.realAutohideBefore = before } }
             }
-            if !AppInfo.isTest { real.set(autohide: true) }
+            changeRealDock(autohide: true)
         } else if let before = new.realAutohideBefore {
-            if !AppInfo.isTest { real.set(autohide: before) }
+            changeRealDock(autohide: before)
             DispatchQueue.main.async { self.settings.change { $0.myDock.realAutohideBefore = nil } }
+        } else {
+            changeRealDock(autohide: nil)
         }
         if new.isOn { show() } else { hide() }
         rebuild()
+    }
+
+    private var pendingRealDock: DispatchWorkItem?
+
+    /// A moment later, and only the last wish: a switch flipped 50 times restarts the real Dock once, not 50 times.
+    /// nil: nothing (any longer) to change.
+    private func changeRealDock(autohide: Bool?) {
+        pendingRealDock?.cancel()
+        pendingRealDock = nil
+        guard let autohide, !AppInfo.isTest else { return }
+        let item = DispatchWorkItem { RealDock.shared.set(autohide: autohide) }
+        pendingRealDock = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: item)
     }
 
     /// The tiles: your apps and folders, then the open apps that are not in it.

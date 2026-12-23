@@ -83,6 +83,11 @@ enum SelfTest {
         check("odd values get their default, the rest stays", odd.values.language == "nl" && odd.values.myDock.iconSize == 96 && odd.values.myDock.theme == .sun
               && odd.values.search.hotKey == .optionSpace && odd.values.myDock.entries.count == 1 && !odd.isDamaged)
 
+        let busy = AppSettings(file: file)
+        for size in 0..<1000 { busy.change { $0.myDock.iconSize = Double(32 + size % 60); $0.myDock.isOn.toggle() } }
+        busy.change { $0.myDock.iconSize = 77 }
+        busy.saveNow()
+        check("1000 quick changes: the last one is saved", AppSettings(file: file).values.myDock.iconSize == 77)
         try? Data("{ half a file".utf8).write(to: file)
         let damaged = AppSettings(file: file)
         check("a damaged file is kept as a copy", damaged.isDamaged && FileManager.default.fileExists(atPath: folder.appendingPathComponent("settings-damaged-1.json").path))
@@ -136,6 +141,11 @@ enum SelfTest {
         check("back to the old Dock: only the new spaces go, apps stay", dock.spacers == 1 && domain.appsInDock == ["/System/Applications/Calendar.app"])
         check("a key that was not there before is removed again", { dock.draft.minimizeIntoApp = true; dock.apply(); dock.restoreOriginal(); domain.sync()
             return domain.read("minimize-to-application") == nil }())
+        for _ in 0..<100 { dock.addSpacer(small: true) }
+        check("100 clicks on Add a space stop at \(RealDock.maxSpacers)", dock.spacers == RealDock.maxSpacers)
+        let before = restarts
+        for _ in 0..<50 { dock.draft = dock.current; dock.draft.size = dock.current.size + 0.2; dock.apply() }
+        check("50 tiny slider moves restart the Dock not once", restarts == before)
         dock.removeSpacers()
         check("all spaces can be removed", dock.spacers == 0 && domain.appsInDock.count == 1)
 
@@ -195,6 +205,14 @@ enum SelfTest {
         check("My Dock makes its icons smaller when there are many apps", MyDock.fitted(tiles: many, size: 48, room: 1400) < 48
               && MyDock.barLength(tiles: many, size: MyDock.fitted(tiles: many, size: 48, room: 1400)) <= 1400
               && MyDock.fitted(tiles: Array(many.prefix(5)), size: 48, room: 1400) == 48)
+        let lots = (0..<5000).map { AppIndex.App(name: "App \($0)", path: "/A/App \($0).app", lower: "app \($0)", initials: "a\($0 % 10)") }
+        let start = Date()
+        let found = Search.results(for: "app 12", apps: lots, actions: [], recent: [], dutch: false)
+        check("5000 apps are searched quickly, and at most 8 shown", Date().timeIntervalSince(start) < 0.5 && found.count == 8)
+        let page = String(repeating: "1+", count: 100_000) + "1"
+        let pageStart = Date()
+        check("a whole page pasted in does no harm", Calculator.evaluate(page) == nil && Search.results(for: page, apps: lots, actions: [], recent: [], dutch: false).isEmpty
+              && Date().timeIntervalSince(pageStart) < 1)
         check("every shortcut is different", Set(HotKeyChoice.allCases.map(\.modifiers)).count == HotKeyChoice.allCases.count)
         check("the apps on this Mac are found", AppIndex.read().contains { $0.name == "Finder" })
     }

@@ -194,6 +194,11 @@ final class RealDock: ObservableObject {
 
     /// Changes one setting right away, for My Dock ("hide the real Dock").
     func set(autohide: Bool) {
+        // The Dock is still restarting: ask again when it is back, or the two restarts would collide.
+        guard !isBusy else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.set(autohide: autohide) }
+            return
+        }
         // What the Dock has right now, not what was read before: twice in a row would restart the Dock twice.
         domain.sync()
         let now = (domain.read("autohide") as? NSNumber)?.boolValue ?? false
@@ -203,8 +208,11 @@ final class RealDock: ObservableObject {
         finish()
     }
 
+    /// More spaces than this only fill the Dock with nothing.
+    static let maxSpacers = 20
+
     func addSpacer(small: Bool) {
-        guard !isBusy, keepOriginal() else { return }
+        guard !isBusy, spacers < Self.maxSpacers, keepOriginal() else { return }
         var apps = domain.persistentApps
         apps.append(["tile-data": [String: Any](), "tile-type": small ? "small-spacer-tile" : "spacer-tile"])
         domain.persistentApps = apps

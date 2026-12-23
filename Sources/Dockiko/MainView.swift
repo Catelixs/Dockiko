@@ -293,8 +293,12 @@ struct RealDockPage: View {
         }
         Card(title: L("Empty spaces"), subtitle: L("Room between apps, to make groups. A new space comes at the end of your apps; drag it to the right place in the Dock.")) {
             HStack {
-                Button(L("Add a big space")) { dock.addSpacer(small: false) }
-                Button(L("Add a small space")) { dock.addSpacer(small: true) }
+                Group {
+                    Button(L("Add a big space")) { dock.addSpacer(small: false) }
+                    Button(L("Add a small space")) { dock.addSpacer(small: true) }
+                }
+                .disabled(dock.spacers >= RealDock.maxSpacers)
+                .help(dock.spacers >= RealDock.maxSpacers ? L("At most %@ spaces.", "\(RealDock.maxSpacers)") : "")
                 Spacer()
                 Button(L("Remove all spaces (%@)", "\(dock.spacers)")) { dock.removeSpacers() }.disabled(dock.spacers == 0)
             }

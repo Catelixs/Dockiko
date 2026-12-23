@@ -16,6 +16,7 @@ enum Translations {
     }
 
     static let dutch: [String: String] = [
+        "At most %@ spaces.": "Hooguit %@ ruimtes.",
         "Match": "Match",
         "Find match": "Zoek een match",
         "Colours from your wallpaper. Click again for another idea.": "Kleuren uit je achtergrond. Klik nog eens voor een ander idee.",

@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             openWindow(tab: tab)
         }
         if CommandLine.arguments.contains("--search") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Search.shared.show() } }
+        if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
     }
