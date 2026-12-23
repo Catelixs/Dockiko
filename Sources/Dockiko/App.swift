@@ -260,7 +260,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc func askRestore() {
         NSApp.activate(ignoringOtherApps: true)
-        if Self.confirmRestore() { RealDock.shared.restoreOriginal() }
+        if Self.confirmRestore() { Self.restoreOldDock() }
+    }
+
+    /// Back to the old Dock, and My Dock stops hiding it: otherwise My Dock would hide it again a moment later.
+    static func restoreOldDock() {
+        let settings = AppSettings.shared
+        if settings.values.myDock.hidesRealDock || settings.values.myDock.realHidingBefore != nil {
+            settings.change { $0.myDock.hidesRealDock = false; $0.myDock.realHidingBefore = nil }
+        }
+        RealDock.shared.restoreOriginal()
     }
 
     /// Always asked first: the Dock restarts, and the settings of before Dockiko come back.

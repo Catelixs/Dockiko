@@ -129,6 +129,23 @@ struct Banner: View {
     }
 }
 
+/// A short note with one way out.
+struct Hint: View {
+    let text: String
+    let button: String
+    let action: () -> Void
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "info.circle.fill").foregroundColor(.orange)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(button, action: action)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.orange.opacity(0.13)))
+    }
+}
+
 struct SwitchRow: View {
     let title: String
     var help: String?
@@ -206,7 +223,7 @@ struct HomePage: View {
         }
         if real.backupDate != nil {
             Card(title: L("Back to your old Dock"), subtitle: L("Dockiko kept a copy of your Dock from before its first change. One click puts it back.")) {
-                Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { real.restoreOriginal() } }.disabled(real.isBusy)
+                Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { AppDelegate.restoreOldDock() } }.disabled(real.isBusy)
             }
         }
         Card(title: L("Good to know")) {
@@ -242,6 +259,7 @@ struct HomePage: View {
 
 struct RealDockPage: View {
     @ObservedObject var dock: RealDock
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         Hero(title: L("Your real Dock"), text: L("Choose, look at the example, and press Apply. The Dock disappears for a moment while macOS reads the new settings.")) {
@@ -252,11 +270,15 @@ struct RealDockPage: View {
             Button(L("Undo my choices")) { dock.draft = dock.current }.disabled(!dock.hasChanges || dock.isBusy)
             if dock.isBusy { ProgressView().controlSize(.small) }
             Spacer()
-            Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { dock.restoreOriginal() } }
+            Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { AppDelegate.restoreOldDock() } }
                 .disabled(dock.backupDate == nil || dock.isBusy)
                 .help(dock.backupDate == nil ? L("Dockiko keeps a copy of your Dock before its first change.") : "")
         }
         if let message = dock.message { Banner(text: message) { dock.message = nil } }
+        if settings.values.myDock.isOn && settings.values.myDock.hidesRealDock {
+            Hint(text: L("My Dock takes the place of this Dock now, so it stays hidden. Press ⌥⌘D to show it, and again to hide it."),
+                 button: L("Show the real Dock again")) { settings.change { $0.myDock.hidesRealDock = false } }
+        }
 
         Card(title: L("Size and place")) {
             SliderRow(title: L("Size of the icons"), value: $dock.draft.size, range: RealDockValues.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(dock.draft.size))")
@@ -350,6 +372,7 @@ struct DockPreview: View {
 
 struct MyDockPage: View {
     @ObservedObject var settings: AppSettings
+    @ObservedObject private var real = RealDock.shared
     @Local private var openFolder: UUID?
 
     var body: some View {
@@ -409,7 +432,11 @@ struct MyDockPage: View {
             SwitchRow(L("Make icons bigger under the mouse"), settings.binding(\.myDock.magnifies))
             SwitchRow(L("Bounce when an app opens"), help: L("Not when the Mac is set to reduce motion."), settings.binding(\.myDock.bounces))
             SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
-            SwitchRow(L("Hide the real Dock"), help: L("Turns on hiding of the real Dock, so My Dock takes its place. Turn this off and the real Dock comes back as it was."), settings.binding(\.myDock.hidesRealDock))
+            SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
+            if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
+                Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
+                     button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
+            }
         }
         Card(title: L("Apps and folders"), subtitle: L("Drag to change the order. You can also drop apps on My Dock itself.")) {
             List {

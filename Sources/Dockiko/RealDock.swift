@@ -24,6 +24,19 @@ enum MinimizeEffect: String, CaseIterable, Identifiable {
 }
 
 /// The settings of the real Dock that Dockiko can change.
+/// How the real Dock hides: auto-hide, and the wait before it comes up (nil: the key is not there, as macOS has it).
+struct RealHiding: Codable, Equatable {
+    var autohide: Bool
+    var delay: Double?
+
+    /// While My Dock takes its place: hidden, and a wait so long that it never comes up by itself at the edge.
+    /// Only a setting macOS has itself; ⌥⌘D (auto-hide off) always brings the real Dock back.
+    static let forMyDock = RealHiding(autohide: true, delay: 1000)
+
+    /// A wait this long is Dockiko's own hiding, never how the Dock was before.
+    var isForMyDock: Bool { (delay ?? 0) >= 100 }
+}
+
 struct RealDockValues: Equatable {
     var size = 48.0
     var magnifies = false
@@ -192,30 +205,37 @@ final class RealDock: ObservableObject {
         finish()
     }
 
-    /// Changes one setting right away, for My Dock ("hide the real Dock").
-    func set(autohide: Bool) {
+    /// How the real Dock hides right now, read again from macOS.
+    var hiding: RealHiding {
+        domain.sync()
+        return RealHiding(autohide: (domain.read("autohide") as? NSNumber)?.boolValue ?? false,
+                          delay: (domain.read("autohide-delay") as? NSNumber)?.doubleValue)
+    }
+
+    /// Changes the hiding right away, for My Dock ("hide the real Dock").
+    func set(_ wanted: RealHiding) {
         // The Dock is still restarting: ask again when it is back, or the two restarts would collide.
         guard !isBusy else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.set(autohide: autohide) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.set(wanted) }
             return
         }
         // What the Dock has right now, not what was read before: twice in a row would restart the Dock twice.
-        domain.sync()
-        let now = (domain.read("autohide") as? NSNumber)?.boolValue ?? false
-        guard now != autohide, keepOriginal() else { return }
-        domain.write("autohide", autohide)
-        draft.autohide = autohide
+        guard hiding != wanted, keepOriginal() else { return }
+        write(wanted)
         finish()
     }
 
     /// Dockiko quits while it hides the real Dock: the real Dock comes back at once, or it would stay hidden.
-    func putBack(autohide: Bool) {
-        domain.sync()
-        let now = (domain.read("autohide") as? NSNumber)?.boolValue ?? false
-        guard now != autohide else { return }
-        domain.write("autohide", autohide)
+    func putBack(_ wanted: RealHiding) {
+        guard hiding != wanted else { return }
+        write(wanted)
         domain.sync()
         restart()
+    }
+
+    private func write(_ wanted: RealHiding) {
+        domain.write("autohide", wanted.autohide)
+        domain.write("autohide-delay", wanted.delay)
     }
 
     /// More spaces than this only fill the Dock with nothing.

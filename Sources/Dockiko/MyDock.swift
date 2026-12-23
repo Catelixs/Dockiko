@@ -58,8 +58,8 @@ struct MyDockSettings: Codable, Equatable {
     /// The apps of the real Dock were taken over once.
     var isFilled = false
     var hidesRealDock = false
-    /// Auto-hide of the real Dock before My Dock hid it, to put back.
-    var realAutohideBefore: Bool?
+    /// How the real Dock hid before My Dock hid it, to put back.
+    var realHidingBefore: RealHiding?
     /// The look "Find match" made from the wallpaper.
     var match: MatchedLook?
     var followsWallpaper = true
@@ -82,7 +82,7 @@ struct MyDockSettings: Codable, Equatable {
         entries = Array(c.value(.entries, d.entries).prefix(200))
         isFilled = c.value(.isFilled, d.isFilled)
         hidesRealDock = c.value(.hidesRealDock, d.hidesRealDock)
-        realAutohideBefore = c.value(.realAutohideBefore, d.realAutohideBefore)
+        realHidingBefore = c.value(.realHidingBefore, d.realHidingBefore)
         match = c.value(.match, d.match)
         followsWallpaper = c.value(.followsWallpaper, d.followsWallpaper)
         if theme == .match && match == nil { theme = d.theme }
@@ -325,16 +325,18 @@ final class MyDock: ObservableObject {
         // Hiding the real Dock is its own auto-hide setting, put back as it was.
         let real = RealDock.shared
         if new.isOn && new.hidesRealDock {
-            if new.realAutohideBefore == nil {
-                let before = real.current.autohide
-                DispatchQueue.main.async { self.settings.change { $0.myDock.realAutohideBefore = before } }
+            if new.realHidingBefore == nil, !AppInfo.isTest {
+                var before = real.hiding
+                // Left hidden by an earlier Dockiko that could not put it back: then "before" is the normal wait.
+                if before.isForMyDock { before = RealHiding(autohide: false, delay: nil) }
+                DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = before } }
             }
-            changeRealDock(autohide: true)
-        } else if let before = new.realAutohideBefore {
-            changeRealDock(autohide: before)
-            DispatchQueue.main.async { self.settings.change { $0.myDock.realAutohideBefore = nil } }
+            changeRealDock(.forMyDock)
+        } else if let before = new.realHidingBefore {
+            changeRealDock(before)
+            DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = nil } }
         } else {
-            changeRealDock(autohide: nil)
+            changeRealDock(nil)
         }
         if new.isOn { show() } else { hide() }
         rebuild()
@@ -349,8 +351,8 @@ final class MyDock: ObservableObject {
         pendingRealDock = nil
         guard !AppInfo.isTest else { return }
         let o = settings.values.myDock
-        if o.isOn && o.hidesRealDock, let before = o.realAutohideBefore {
-            RealDock.shared.putBack(autohide: before)
+        if o.isOn && o.hidesRealDock, let before = o.realHidingBefore {
+            RealDock.shared.putBack(before)
         } else if let waiting, !RealDock.shared.isBusy {
             waiting.perform()
         }
@@ -358,11 +360,11 @@ final class MyDock: ObservableObject {
 
     /// A moment later, and only the last wish: a switch flipped 50 times restarts the real Dock once, not 50 times.
     /// nil: nothing (any longer) to change.
-    private func changeRealDock(autohide: Bool?) {
+    private func changeRealDock(_ wanted: RealHiding?) {
         pendingRealDock?.cancel()
         pendingRealDock = nil
-        guard let autohide, !AppInfo.isTest else { return }
-        let item = DispatchWorkItem { RealDock.shared.set(autohide: autohide) }
+        guard let wanted, !AppInfo.isTest else { return }
+        let item = DispatchWorkItem { RealDock.shared.set(wanted) }
         pendingRealDock = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: item)
     }
@@ -383,9 +385,13 @@ final class MyDock: ObservableObject {
         }
         if o.showsRunning {
             let kept = Set(o.entries.compactMap(\.path))
-            var first = true
+            var first = true, seen = Set<String>()
             for app in running {
-                guard let path = app.bundleURL?.path, !kept.contains(path), app.bundleIdentifier != Bundle.main.bundleIdentifier || !AppInfo.isTest else { continue }
+                // Only real apps, each once: a tool without an app bundle (like a test build) is no app of the Dock,
+                // and two copies of one app would give two tiles with the same id.
+                guard let url = app.bundleURL, url.pathExtension == "app", !kept.contains(url.path), seen.insert(url.path).inserted,
+                      app.bundleIdentifier != Bundle.main.bundleIdentifier || !AppInfo.isTest else { continue }
+                let path = url.path
                 list.append(DockTile(id: "run:" + path, path: path, name: app.localizedName ?? Apps.name(of: path), isRunning: true, lineBefore: first && !list.isEmpty))
                 first = false
             }

@@ -53,7 +53,7 @@ enum StressTest {
                     print("steps: \(steps.count) in \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
                     print("memory: \(first) MB → \(last) MB")
                     print("My Dock tiles: \(MyDock.shared.tiles.count), icon size: \(MyDock.shared.size)")
-                    print("hide the real Dock: \(settings.values.myDock.hidesRealDock), autohide before: \(String(describing: settings.values.myDock.realAutohideBefore))")
+                    print("hide the real Dock: \(settings.values.myDock.hidesRealDock), hiding before: \(String(describing: settings.values.myDock.realHidingBefore))")
                     settings.saveNow()
                     let saved = AppSettings(file: settings.file).values
                     print("saved the last values: \(saved.language == settings.values.language && saved.myDock.entries.count == settings.values.myDock.entries.count)")

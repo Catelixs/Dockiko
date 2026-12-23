@@ -150,11 +150,16 @@ enum SelfTest {
         check("all spaces can be removed", dock.spacers == 0 && domain.appsInDock.count == 1)
 
         let quitBefore = restarts
-        domain.write("autohide", true)
-        dock.putBack(autohide: false)
-        check("quitting puts the hidden Dock back, with one restart", (domain.read("autohide") as? Bool) == false && restarts == quitBefore + 1)
-        dock.putBack(autohide: false)
-        check("nothing to put back restarts nothing", restarts == quitBefore + 1)
+        dock.set(.forMyDock)
+        domain.sync()
+        check("hiding for My Dock: auto-hide on, and a wait so long it never comes up", (domain.read("autohide") as? Bool) == true
+              && (domain.read("autohide-delay") as? Double) == 1000 && restarts == quitBefore + 1)
+        check("a wait that long is never taken as the old one", RealHiding.forMyDock.isForMyDock && !RealHiding(autohide: true, delay: 0.5).isForMyDock)
+        dock.putBack(RealHiding(autohide: false, delay: nil))
+        check("quitting puts the hidden Dock back, with one restart", (domain.read("autohide") as? Bool) == false
+              && domain.read("autohide-delay") == nil && restarts == quitBefore + 2)
+        dock.putBack(RealHiding(autohide: false, delay: nil))
+        check("nothing to put back restarts nothing", restarts == quitBefore + 2)
 
         let none = RealDock(domain: domain, backupFile: folder.appendingPathComponent("none.plist")) {}
         none.restoreOriginal()
