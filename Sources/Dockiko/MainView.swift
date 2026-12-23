@@ -204,6 +204,31 @@ extension AppSettings {
 
 // MARK: - Start
 
+/// The first start: the two choices that matter before anything else, the language and the shortcut.
+struct Welcome: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        Card(title: L("Welcome! Two quick choices"), subtitle: L("You can change both later in Settings and Search bar.")) {
+            Picker(L("Language"), selection: settings.binding(\.language)) {
+                Text(L("Like the Mac")).tag("system")
+                Text("English").tag("en")
+                Text("Nederlands").tag("nl")
+            }
+            .frame(maxWidth: 360)
+            SwitchRow(L("Open the search bar with a shortcut"), help: L("With %@ from anywhere. In text, that shortcut then no longer types a space that does not break.", settings.values.search.hotKey.title),
+                      settings.binding(\.search.isOn))
+            if settings.values.search.isOn {
+                Picker(L("Shortcut"), selection: settings.binding(\.search.hotKey)) {
+                    ForEach(HotKeyChoice.allCases.filter { $0 != .commandSpace }) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).frame(maxWidth: 520)
+            }
+            Button(L("Done")) { settings.change { $0.knowsBasics = true } }.keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
 struct HomePage: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var state: ViewState
@@ -213,6 +238,7 @@ struct HomePage: View {
         Hero(title: L("Make your Dock your own."), text: L("Dockiko makes the Dock and searching on your Mac your own: set up the real Dock easily, put a Dock of your own on the screen, and find anything with one shortcut.")) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 104, height: 104)
         }
+        if !settings.values.knowsBasics { Welcome(settings: settings) }
         HStack(alignment: .top, spacing: 16) {
             part(.realDock, L("Real Dock"), L("Size, place, hiding faster, empty spaces. Always with a way back."),
                  real.backupDate == nil ? L("Not changed yet") : L("Changed by Dockiko"))
@@ -428,6 +454,13 @@ struct MyDockPage: View {
                 ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            if NSScreen.screens.count > 1 {
+                Picker(L("Screen"), selection: settings.binding(\.myDock.screen)) {
+                    Text(L("Main screen")).tag(String?.none)
+                    ForEach(NSScreen.screens, id: \.key) { screen in Text(screen.localizedName).tag(Optional(screen.key)) }
+                }
+                .frame(maxWidth: 420)
+            }
             SliderRow(title: L("Size of the icons"), value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(my.iconSize))")
             SwitchRow(L("Make icons bigger under the mouse"), settings.binding(\.myDock.magnifies))
             SwitchRow(L("Bounce when an app opens"), help: L("Not when the Mac is set to reduce motion."), settings.binding(\.myDock.bounces))
@@ -546,7 +579,7 @@ struct SearchPage: View {
                 Label(L("Another app already uses this shortcut. Choose another one."), systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.callout)
             }
             if s.hotKey == .optionSpace {
-                Text(L("Good to know: in text, ⌥ Space normally types a space that does not break. While Dockiko uses it, that space is gone.")).font(.caption).foregroundColor(.secondary)
+                Text(L("Good to know: in text, %@ normally types a space that does not break. While Dockiko uses it, that space is gone.", s.hotKey.title)).font(.caption).foregroundColor(.secondary)
             }
             if s.hotKey == .commandSpace {
                 Text(L("⌘ Space only works for Dockiko after you turned it off for Spotlight, see below.")).font(.caption).foregroundColor(.orange)

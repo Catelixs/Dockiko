@@ -32,6 +32,14 @@ You only do this once; updates from inside the app don't show the warning again.
 
 **Why the warning?** Apple only trusts apps from developers who pay for a developer account and send every version to Apple to be checked. Dockiko is a free hobby project without that account. All the source code is here, so anyone can check it or build the app themselves.
 
+## Remove
+
+1. If Dockiko changed your real Dock, choose **Back to my old Dock** first (in the menu bar icon or on the Real Dock page).
+   Quitting Dockiko also brings back a real Dock that My Dock was hiding. At any time, ⌥⌘D shows a hidden Dock.
+2. Quit Dockiko and move `Dockiko.app` from Applications to the Trash.
+3. To also remove your settings: delete `~/Library/Application Support/Dockiko` and `~/Library/Caches/Dockiko`.
+   If you turned on "Open at login", it goes away together with the app.
+
 ## More apps
 
 Dockiko is part of a family of small, free apps for your Mac. They share one style and work together.

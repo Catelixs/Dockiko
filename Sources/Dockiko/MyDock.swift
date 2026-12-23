@@ -58,6 +58,8 @@ struct MyDockSettings: Codable, Equatable {
     /// The apps of the real Dock were taken over once.
     var isFilled = false
     var hidesRealDock = false
+    /// The screen My Dock is on (its key); nil: the main screen. A screen that is gone falls back to the main one.
+    var screen: String?
     /// How the real Dock hid before My Dock hid it, to put back.
     var realHidingBefore: RealHiding?
     /// The look "Find match" made from the wallpaper.
@@ -82,6 +84,7 @@ struct MyDockSettings: Codable, Equatable {
         entries = Array(c.value(.entries, d.entries).prefix(200))
         isFilled = c.value(.isFilled, d.isFilled)
         hidesRealDock = c.value(.hidesRealDock, d.hidesRealDock)
+        screen = c.value(.screen, d.screen)
         realHidingBefore = c.value(.realHidingBefore, d.realHidingBefore)
         match = c.value(.match, d.match)
         followsWallpaper = c.value(.followsWallpaper, d.followsWallpaper)
@@ -431,8 +434,13 @@ final class MyDock: ObservableObject {
     }
 
     /// At the middle of the edge, above (or next to) the real Dock when that one is visible.
+    /// The chosen screen, or the main one (the one with the menu bar) when it is not chosen or not there.
+    static func screen(for key: String?) -> NSScreen? {
+        NSScreen.screens.first { key != nil && $0.key == key } ?? NSScreen.screens.first
+    }
+
     func place() {
-        guard let panel, let screen = NSScreen.screens.first else { return }
+        guard let panel, let screen = Self.screen(for: options.screen) else { return }
         let o = options, visible = screen.visibleFrame
         let size = Self.fitted(tiles: tiles, size: o.iconSize, room: (o.edge == .bottom ? visible.width : visible.height) - 40)
         if size != self.size { self.size = size }
