@@ -357,7 +357,7 @@ struct MyDockPage: View {
         }
         Card(title: L("Theme"), subtitle: L("The search bar gets the same theme.")) {
             HStack(spacing: 12) {
-                ForEach(DockTheme.allCases) { theme in
+                ForEach(DockTheme.allCases.filter { $0 != .match || my.match != nil }) { theme in
                     let on = my.theme == theme
                     Button { settings.change { $0.myDock.theme = theme } } label: {
                         VStack(spacing: 6) {
@@ -382,6 +382,15 @@ struct MyDockPage: View {
             if my.theme == .wallpaper {
                 Text(L("Takes the colour of your wallpaper, also a Velieko wallpaper, and changes along with it.")).font(.caption).foregroundColor(.secondary)
             }
+            HStack(spacing: 12) {
+                Button { MyDock.shared.findMatch() } label: { Label(L("Find match"), systemImage: "sparkle.magnifyingglass") }
+                    .help(L("Colours from your wallpaper. Click again for another idea."))
+                if my.theme == .match {
+                    Toggle(L("Change along with the wallpaper"), isOn: settings.binding(\.myDock.followsWallpaper)).toggleStyle(.switch)
+                }
+            }
+            Text(L("Find match looks at the colours of your wallpaper, also a Velieko wallpaper, and makes a theme for My Dock and the search bar. Every click shows another idea."))
+                .font(.caption).foregroundColor(.secondary)
         }
         Card(title: L("Look and feel")) {
             Picker(L("Place on the screen"), selection: settings.binding(\.myDock.edge)) {
@@ -515,6 +524,11 @@ struct SearchPage: View {
             Text(L("Sums: type for example 12*4+3, 20% or (5+3)/2. Return copies the answer.")).font(.caption).foregroundColor(.secondary)
             Text(L("Quick actions: type \"dock\", or the name of an app of the family such as Velieko or Curviko.")).font(.caption).foregroundColor(.secondary)
             Button(L("Forget the apps I opened lately")) { settings.change { $0.search.recent = [] } }.disabled(s.recent.isEmpty)
+        }
+        Card(title: L("And Spotlight itself?"), subtitle: L("macOS does not let other apps change how Spotlight looks: its colours, size and place are fixed. That is why Dockiko has a search bar of its own, with themes and Find match. In System Settings you can choose what Spotlight shows, and which folders it skips.")) {
+            Button(L("Open Spotlight settings")) {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Spotlight-Settings.extension") { NSWorkspace.shared.open(url) }
+            }
         }
         Card(title: L("Use ⌘ Space for Dockiko"), subtitle: L("⌘ Space belongs to Spotlight. Dockiko never changes that by itself, but you can do it in three steps:")) {
             VStack(alignment: .leading, spacing: 6) {

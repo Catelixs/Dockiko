@@ -6,7 +6,7 @@ import SwiftUI
 // next to the real Dock or in its place (the real Dock is then only hidden through its own setting).
 
 enum DockTheme: String, Codable, CaseIterable, Identifiable {
-    case sun, glass, night, wallpaper
+    case sun, glass, night, wallpaper, match
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -14,6 +14,7 @@ enum DockTheme: String, Codable, CaseIterable, Identifiable {
         case .glass: return L("Glass")
         case .night: return L("Night")
         case .wallpaper: return L("Wallpaper")
+        case .match: return L("Match")
         }
     }
 }
@@ -59,6 +60,9 @@ struct MyDockSettings: Codable, Equatable {
     var hidesRealDock = false
     /// Auto-hide of the real Dock before My Dock hid it, to put back.
     var realAutohideBefore: Bool?
+    /// The look "Find match" made from the wallpaper.
+    var match: MatchedLook?
+    var followsWallpaper = true
 
     static let sizes = 32.0...96.0
 
@@ -79,6 +83,9 @@ struct MyDockSettings: Codable, Equatable {
         isFilled = c.value(.isFilled, d.isFilled)
         hidesRealDock = c.value(.hidesRealDock, d.hidesRealDock)
         realAutohideBefore = c.value(.realAutohideBefore, d.realAutohideBefore)
+        match = c.value(.match, d.match)
+        followsWallpaper = c.value(.followsWallpaper, d.followsWallpaper)
+        if theme == .match && match == nil { theme = d.theme }
     }
 }
 
@@ -128,8 +135,9 @@ struct DockTile: Identifiable, Equatable {
 /// The average colour of the wallpaper, for the Wallpaper theme. Also works with Velieko: macOS knows its picture.
 final class WallpaperColour: ObservableObject {
     static let shared = WallpaperColour()
-    @Published private(set) var colour = NSColor(calibratedRed: 0.35, green: 0.3, blue: 0.45, alpha: 1)
-    private var lastURL: URL?
+    @Published private(set) var palette = WallpaperPalette()
+    var colour: NSColor { palette.average }
+    private var lastKey: String?
     private var observers: [Any] = []
 
     func start() {
@@ -142,29 +150,23 @@ final class WallpaperColour: ObservableObject {
         refresh()
     }
 
-    func refresh() {
-        guard let screen = NSScreen.screens.first, let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return }
-        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let key = URL(string: url.absoluteString + "#\(date?.timeIntervalSince1970 ?? 0)")
-        guard key != lastURL else { return }
-        lastURL = key
+    /// Looks where the wallpaper comes from (Velieko or macOS) and measures it again when that changed.
+    func refresh(force: Bool = false, then: (() -> Void)? = nil) {
         DispatchQueue.global(qos: .utility).async {
-            let found = Self.average(of: url)
-            DispatchQueue.main.async { if let found { self.colour = found } }
+            guard let source = WallpaperSource.now() else { DispatchQueue.main.async { then?() }; return }
+            let key = source.key
+            let same = DispatchQueue.main.sync { key == self.lastKey }
+            if same && !force { DispatchQueue.main.async { then?() }; return }
+            let found = source.palette()
+            DispatchQueue.main.async {
+                self.lastKey = key
+                if let found, found != self.palette {
+                    self.palette = found
+                    MyDock.shared.followWallpaper(found)
+                }
+                then?()
+            }
         }
-    }
-
-    /// The picture made very small; then one pixel is the average.
-    static func average(of url: URL) -> NSColor? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                                                         kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary) else { return nil }
-        var pixel = [UInt8](repeating: 0, count: 4)
-        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.interpolationQuality = .medium
-        context.draw(small, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return NSColor(srgbRed: Double(pixel[0]) / 255, green: Double(pixel[1]) / 255, blue: Double(pixel[2]) / 255, alpha: 1)
     }
 }
 
@@ -172,6 +174,8 @@ final class WallpaperColour: ObservableObject {
 struct DockBackground: View {
     let theme: DockTheme
     var corner: Double = 18
+    /// To show an idea that is not chosen yet; otherwise the one in the settings.
+    var match: MatchedLook?
     @ObservedObject private var wallpaper = WallpaperColour.shared
 
     static func isDark(_ theme: DockTheme, wallpaper: NSColor = WallpaperColour.shared.colour) -> Bool {
@@ -182,6 +186,7 @@ struct DockBackground: View {
         case .wallpaper:
             let c = wallpaper.usingColorSpace(.sRGB) ?? wallpaper
             return 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent < 0.62
+        case .match: return AppSettings.shared.values.myDock.match?.dark ?? false
         }
     }
 
@@ -202,6 +207,10 @@ struct DockBackground: View {
                 Blur()
                 Color(nsColor: wallpaper.colour).opacity(0.62)
                 LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom)
+            case .match:
+                let look = match ?? AppSettings.shared.values.myDock.match ?? MatchedLook(top: 0xFFC83D, bottom: 0xFF6A3D, dark: false)
+                LinearGradient(colors: [Color(hex: look.top), Color(hex: look.bottom)], startPoint: .top, endPoint: .bottom).opacity(0.94)
+                RadialGradient(colors: [.white.opacity(look.dark ? 0.16 : 0.4), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
             }
         }
         .clipShape(shape)
@@ -268,6 +277,8 @@ final class MyDock: ObservableObject {
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.place()
         })
+        // Also needed without My Dock: the search bar can have the Match theme.
+        WallpaperColour.shared.start()
     }
 
     var options: MyDockSettings { settings.values.myDock }

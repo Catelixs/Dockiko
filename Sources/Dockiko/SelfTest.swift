@@ -21,6 +21,7 @@ enum SelfTest {
         settings(folder)
         realDock(folder)
         search()
+        match()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
@@ -140,6 +141,39 @@ enum SelfTest {
         let none = RealDock(domain: domain, backupFile: folder.appendingPathComponent("none.plist")) {}
         none.restoreOriginal()
         check("without a copy nothing is changed, and it says so", none.message != nil && (domain.read("tilesize") as? Int) == 40)
+    }
+
+    private static func match() {
+        func picture(_ top: (Double, Double, Double), _ bottom: (Double, Double, Double)) -> CGImage {
+            let c = CGContext(data: nil, width: 120, height: 80, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.setFillColor(CGColor(srgbRed: bottom.0, green: bottom.1, blue: bottom.2, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 120, height: 40))
+            c.setFillColor(CGColor(srgbRed: top.0, green: top.1, blue: top.2, alpha: 1)); c.fill(CGRect(x: 0, y: 40, width: 120, height: 40))
+            return c.makeImage()!
+        }
+        let night = WallpaperPalette.measure(picture((0.1, 0.2, 0.7), (0.05, 0.05, 0.15)))
+        let beach = WallpaperPalette.measure(picture((0.4, 0.7, 1.0), (0.98, 0.9, 0.7)))
+        let grey = WallpaperPalette.measure(picture((0.5, 0.5, 0.5), (0.45, 0.45, 0.45)))
+        check("the bottom of the wallpaper is measured", (night?.bottomLight ?? 1) < 0.2 && (beach?.bottomLight ?? 0) > 0.8)
+        check("the strongest colour is found", night.map { abs(($0.hues.first ?? 0) - 0.64) < 0.06 } ?? false)
+        check("a dark wallpaper gets a dark Dock first, a light one a light Dock", night.map { MatchedLook.idea($0, turn: 0).dark } == true && beach.map { MatchedLook.idea($0, turn: 0).dark } == false)
+        check("a grey wallpaper still gets a look", grey.map { $0.hues.isEmpty && MatchedLook.idea($0, turn: 3).top != MatchedLook.idea($0, turn: 4).top } ?? false)
+        check("every click shows another idea", beach.map { p in Set((0..<6).map { MatchedLook.idea(p, turn: $0).top }).count >= 4 } ?? false)
+        let odd = try? JSONDecoder().decode(MatchedLook.self, from: Data(#"{"top":4294967295,"turn":-5}"#.utf8))
+        check("an odd look from a file stays in range", odd?.top == 0xFFFFFF && odd?.turn == 0 && odd?.bottom == 0xFF6A3D)
+        func velieko(_ json: String) -> WallpaperSource? {
+            (try? JSONDecoder().decode(Velieko.self, from: Data(json.utf8)))?.source(for: "S1", resources: URL(fileURLWithPath: "/R"))
+        }
+        check("Velieko's own video is found", velieko(#"{"target":"desktop","mode":"video","selectedVideoID":"a","playlist":[{"id":"a","path":"/m/sea.mov","trimStart":2}]}"#)
+              == .video(URL(fileURLWithPath: "/m/sea.mov"), 2, 0))
+        check("Velieko's photo is a picture", velieko(#"{"target":"both","mode":"video","selectedVideoID":"a","playlist":[{"id":"a","path":"/m/sea.jpg"}]}"#) == .picture(URL(fileURLWithPath: "/m/sea.jpg")))
+        check("Velieko's landscapes come from its app", velieko(#"{"target":"desktop","templateID":"aurora"}"#) == .video(URL(fileURLWithPath: "/R/LiveVideos/aurora.mp4"), 0, 0)
+              && velieko(#"{"target":"desktop","templateID":"space"}"#) == .colours(["#04030F", "#140A34", "#3A1050"]))
+        check("a screen without Velieko wallpaper uses the one of macOS", velieko(#"{"target":"desktop","perDisplay":true,"screenAssignments":{"S1":"off"}}"#) == nil
+              && velieko(#"{"target":"lockscreen","templateID":"aurora"}"#) == nil)
+        check("a gradient of Velieko gets a look", WallpaperSource.colours(["#04030F", "#140A34", "#3A1050"]).palette().map { $0.bottomLight < 0.2 } == true)
+        let lost = try? JSONDecoder().decode(MyDockSettings.self, from: Data(#"{"theme":"match"}"#.utf8))
+        check("the Match theme without a look falls back to Sun", lost?.theme == .sun)
     }
 
     private static func search() {

@@ -16,6 +16,14 @@ enum Translations {
     }
 
     static let dutch: [String: String] = [
+        "Match": "Match",
+        "Find match": "Zoek een match",
+        "Colours from your wallpaper. Click again for another idea.": "Kleuren uit je achtergrond. Klik nog eens voor een ander idee.",
+        "Change along with the wallpaper": "Verandert mee met de achtergrond",
+        "Find match looks at the colours of your wallpaper, also a Velieko wallpaper, and makes a theme for My Dock and the search bar. Every click shows another idea.": "Zoek een match kijkt naar de kleuren van je achtergrond, ook van een Velieko-achtergrond, en maakt een thema voor Mijn Dock en de zoekbalk. Elke klik geeft een ander idee.",
+        "And Spotlight itself?": "En Spotlight zelf?",
+        "macOS does not let other apps change how Spotlight looks: its colours, size and place are fixed. That is why Dockiko has a search bar of its own, with themes and Find match. In System Settings you can choose what Spotlight shows, and which folders it skips.": "macOS laat andere apps niet veranderen hoe Spotlight eruitziet: de kleuren, grootte en plek liggen vast. Daarom heeft Dockiko een eigen zoekbalk, met thema's en Zoek een match. In Systeeminstellingen kies je wel wat Spotlight toont, en welke mappen hij overslaat.",
+        "Open Spotlight settings": "Spotlight-instellingen openen",
         "%@ apps": "%@ apps",
         "(not found)": "(niet gevonden)",
         "1. Open System Settings → Keyboard → Keyboard Shortcuts → Spotlight.": "1. Open Systeeminstellingen → Toetsenbord → Toetscombinaties → Spotlight.",
