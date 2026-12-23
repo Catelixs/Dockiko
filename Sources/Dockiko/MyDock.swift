@@ -1,0 +1,596 @@
+import AppKit
+import Combine
+import SwiftUI
+
+// My Dock: a bar of Dockiko itself at the edge of the screen. It is an ordinary window, so it can look any way you like,
+// next to the real Dock or in its place (the real Dock is then only hidden through its own setting).
+
+enum DockTheme: String, Codable, CaseIterable, Identifiable {
+    case sun, glass, night, wallpaper
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .sun: return L("Sun")
+        case .glass: return L("Glass")
+        case .night: return L("Night")
+        case .wallpaper: return L("Wallpaper")
+        }
+    }
+}
+
+/// One place in My Dock: an app, or a folder with apps.
+struct DockEntry: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    /// The app; nil for a folder.
+    var path: String?
+    /// The apps in a folder.
+    var apps: [String] = []
+
+    var isFolder: Bool { path == nil }
+
+    static func app(_ path: String) -> DockEntry { DockEntry(name: Apps.name(of: path), path: path) }
+    static func folder(_ name: String, _ apps: [String] = []) -> DockEntry { DockEntry(name: name, path: nil, apps: apps) }
+
+    init(id: UUID = UUID(), name: String, path: String?, apps: [String] = []) {
+        (self.id, self.name, self.path, self.apps) = (id, name, path, apps)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, UUID())
+        name = String(c.value(.name, "").prefix(60))
+        path = c.value(.path, nil as String?)
+        apps = Array(c.value(.apps, [String]()).prefix(200))
+    }
+}
+
+struct MyDockSettings: Codable, Equatable {
+    var isOn = false
+    var edge = DockEdge.bottom
+    var theme = DockTheme.sun
+    var iconSize = 48.0
+    var magnifies = true
+    var bounces = true
+    var showsRunning = true
+    var entries: [DockEntry] = []
+    /// The apps of the real Dock were taken over once.
+    var isFilled = false
+    var hidesRealDock = false
+    /// Auto-hide of the real Dock before My Dock hid it, to put back.
+    var realAutohideBefore: Bool?
+
+    static let sizes = 32.0...96.0
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = MyDockSettings()
+        isOn = c.value(.isOn, d.isOn)
+        edge = c.value(.edge, d.edge)
+        theme = c.value(.theme, d.theme)
+        iconSize = min(max(c.value(.iconSize, d.iconSize), Self.sizes.lowerBound), Self.sizes.upperBound)
+        if !iconSize.isFinite { iconSize = d.iconSize }
+        magnifies = c.value(.magnifies, d.magnifies)
+        bounces = c.value(.bounces, d.bounces)
+        showsRunning = c.value(.showsRunning, d.showsRunning)
+        entries = Array(c.value(.entries, d.entries).prefix(200))
+        isFilled = c.value(.isFilled, d.isFilled)
+        hidesRealDock = c.value(.hidesRealDock, d.hidesRealDock)
+        realAutohideBefore = c.value(.realAutohideBefore, d.realAutohideBefore)
+    }
+}
+
+/// Names and icons of apps, kept so the bar does not ask the disk again and again.
+enum Apps {
+    private static var icons: [String: NSImage] = [:]
+
+    static func name(of path: String) -> String {
+        let name = FileManager.default.displayName(atPath: path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
+    static func icon(_ path: String) -> NSImage {
+        if let icon = icons[path] { return icon }
+        // Some apps, such as Safari, are a link to the real place: without following it the icon gets an arrow.
+        let icon = NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path)
+        if icons.count > 400 { icons.removeAll() }
+        icons[path] = icon
+        return icon
+    }
+
+    static func forgetIcons() { icons.removeAll() }
+
+    static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+
+    /// Opens an app, or brings it to the front with its windows.
+    static func open(_ path: String) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: config) { _, error in
+            if error != nil { DispatchQueue.main.async { NSSound.beep() } }
+        }
+    }
+}
+
+/// A tile in the bar: a kept app or folder, or an app that is open but not kept.
+struct DockTile: Identifiable, Equatable {
+    var id: String
+    var entry: DockEntry?
+    var path: String?
+    var name: String
+    var isRunning = false
+    /// A thin line before it: between your apps and the open ones.
+    var lineBefore = false
+}
+
+/// The average colour of the wallpaper, for the Wallpaper theme. Also works with Velieko: macOS knows its picture.
+final class WallpaperColour: ObservableObject {
+    static let shared = WallpaperColour()
+    @Published private(set) var colour = NSColor(calibratedRed: 0.35, green: 0.3, blue: 0.45, alpha: 1)
+    private var lastURL: URL?
+    private var observers: [Any] = []
+
+    func start() {
+        guard observers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        observers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() })
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() })
+        // The wallpaper can change without telling: look now and then, which costs almost nothing when it stayed the same.
+        observers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() })
+        refresh()
+    }
+
+    func refresh() {
+        guard let screen = NSScreen.screens.first, let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return }
+        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let key = URL(string: url.absoluteString + "#\(date?.timeIntervalSince1970 ?? 0)")
+        guard key != lastURL else { return }
+        lastURL = key
+        DispatchQueue.global(qos: .utility).async {
+            let found = Self.average(of: url)
+            DispatchQueue.main.async { if let found { self.colour = found } }
+        }
+    }
+
+    /// The picture made very small; then one pixel is the average.
+    static func average(of url: URL) -> NSColor? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                         kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary) else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(small, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return NSColor(srgbRed: Double(pixel[0]) / 255, green: Double(pixel[1]) / 255, blue: Double(pixel[2]) / 255, alpha: 1)
+    }
+}
+
+/// Behind My Dock and the search bar: the same theme for both.
+struct DockBackground: View {
+    let theme: DockTheme
+    var corner: Double = 18
+    @ObservedObject private var wallpaper = WallpaperColour.shared
+
+    static func isDark(_ theme: DockTheme, wallpaper: NSColor = WallpaperColour.shared.colour) -> Bool {
+        switch theme {
+        case .sun: return false
+        case .night: return true
+        case .glass: return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        case .wallpaper:
+            let c = wallpaper.usingColorSpace(.sRGB) ?? wallpaper
+            return 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent < 0.62
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        ZStack {
+            switch theme {
+            case .sun:
+                LinearGradient(colors: [Color(hex: 0xFFC83D), Color(hex: 0xFF8A3D), Color(hex: 0xFF6A3D)], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.94)
+                RadialGradient(colors: [.white.opacity(0.35), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+            case .glass:
+                Blur()
+                Color.white.opacity(0.06)
+            case .night:
+                LinearGradient(colors: [Color(hex: 0x2A2170), Color(hex: 0x1A1442), Color(hex: 0x0F0B2A)], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.95)
+                RadialGradient(colors: [Color(hex: 0x8E7CFF).opacity(0.3), .clear], center: .top, startRadius: 0, endRadius: 240)
+            case .wallpaper:
+                Blur()
+                Color(nsColor: wallpaper.colour).opacity(0.62)
+                LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(theme == .night ? 0.16 : 0.38), lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+    }
+
+    /// Blurs what is behind the window.
+    struct Blur: NSViewRepresentable {
+        func makeNSView(context: Context) -> NSVisualEffectView {
+            let view = NSVisualEffectView()
+            (view.material, view.blendingMode, view.state) = (.hudWindow, .behindWindow, .active)
+            return view
+        }
+        func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+    }
+}
+
+extension Color {
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity)
+    }
+}
+
+// MARK: - The window
+
+/// A window without a frame that never takes the keyboard away from the app you work in.
+final class DockPanel: NSPanel {
+    init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 400, height: 120), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        isMovable = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+    }
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+final class MyDock: ObservableObject {
+    static let shared = MyDock()
+
+    @Published private(set) var tiles: [DockTile] = []
+    @Published var hovered: String?
+    @Published var bouncing: String?
+    private var panel: DockPanel?
+    private var subscriptions = Set<AnyCancellable>()
+    private var observers: [Any] = []
+    private let settings = AppSettings.shared
+
+    func start() {
+        settings.$values.map(\.myDock).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] new in
+            self?.update(new)
+        }.store(in: &subscriptions)
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.rebuild() })
+        }
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.place()
+        })
+    }
+
+    var options: MyDockSettings { settings.values.myDock }
+
+    /// Turns My Dock on with the apps of the real Dock, the first time.
+    func turnOn() {
+        settings.change { prefs in
+            if !prefs.myDock.isFilled {
+                var paths = RealDock.shared.domain.appsInDock.filter(Apps.exists)
+                let finder = "/System/Library/CoreServices/Finder.app"
+                if !paths.contains(finder) { paths.insert(finder, at: 0) }
+                prefs.myDock.entries = Array(paths.prefix(30)).map(DockEntry.app)
+                prefs.myDock.isFilled = true
+            }
+            prefs.myDock.isOn = true
+        }
+    }
+
+    private func update(_ new: MyDockSettings) {
+        // Hiding the real Dock is its own auto-hide setting, put back as it was.
+        let real = RealDock.shared
+        if new.isOn && new.hidesRealDock {
+            if new.realAutohideBefore == nil {
+                let before = real.current.autohide
+                DispatchQueue.main.async { self.settings.change { $0.myDock.realAutohideBefore = before } }
+            }
+            if !AppInfo.isTest { real.set(autohide: true) }
+        } else if let before = new.realAutohideBefore {
+            if !AppInfo.isTest { real.set(autohide: before) }
+            DispatchQueue.main.async { self.settings.change { $0.myDock.realAutohideBefore = nil } }
+        }
+        if new.isOn { show() } else { hide() }
+        rebuild()
+    }
+
+    /// The tiles: your apps and folders, then the open apps that are not in it.
+    func rebuild() {
+        let o = options
+        var list: [DockTile] = []
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        let runningPaths = Set(running.compactMap { $0.bundleURL?.path })
+        for entry in o.entries {
+            if let path = entry.path {
+                guard Apps.exists(path) else { continue }
+                list.append(DockTile(id: entry.id.uuidString, entry: entry, path: path, name: entry.name, isRunning: runningPaths.contains(path)))
+            } else {
+                list.append(DockTile(id: entry.id.uuidString, entry: entry, path: nil, name: entry.name))
+            }
+        }
+        if o.showsRunning {
+            let kept = Set(o.entries.compactMap(\.path))
+            var first = true
+            for app in running {
+                guard let path = app.bundleURL?.path, !kept.contains(path), app.bundleIdentifier != Bundle.main.bundleIdentifier || !AppInfo.isTest else { continue }
+                list.append(DockTile(id: "run:" + path, path: path, name: app.localizedName ?? Apps.name(of: path), isRunning: true, lineBefore: first && !list.isEmpty))
+                first = false
+            }
+        }
+        if list != tiles { tiles = list }
+        place()
+    }
+
+    private func show() {
+        if panel == nil {
+            let panel = DockPanel()
+            panel.contentView = NSHostingView(rootView: DockBar(dock: self, settings: settings))
+            self.panel = panel
+            WallpaperColour.shared.start()
+        }
+        place()
+        panel?.orderFrontRegardless()
+    }
+
+    private func hide() {
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel = nil
+    }
+
+    /// Length of the bar along the edge, without magnification.
+    static func barLength(tiles: [DockTile], size: Double) -> Double {
+        let gap = size * 0.18
+        return Double(tiles.count) * (size + gap) + Double(tiles.filter(\.lineBefore).count) * (gap + 2) + size * 0.5
+    }
+
+    /// At the middle of the edge, above (or next to) the real Dock when that one is visible.
+    func place() {
+        guard let panel, let screen = NSScreen.screens.first else { return }
+        let o = options, size = o.iconSize, visible = screen.visibleFrame
+        // Room for the magnified icons and their name; that part is see-through and clicks go through it.
+        let along = min(Self.barLength(tiles: tiles, size: size) + size * 1.4 + 60, (o.edge == .bottom ? visible.width : visible.height))
+        let across = size * 1.75 + 46
+        var frame: NSRect
+        switch o.edge {
+        case .bottom: frame = NSRect(x: visible.midX - along / 2, y: visible.minY + 2, width: along, height: across)
+        case .left: frame = NSRect(x: visible.minX + 2, y: visible.midY - along / 2, width: across + 60, height: along)
+        case .right: frame = NSRect(x: visible.maxX - across - 62, y: visible.midY - along / 2, width: across + 60, height: along)
+        }
+        frame = frame.integral
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+    }
+
+    // MARK: Clicking
+
+    func click(_ tile: DockTile, from view: NSView? = nil) {
+        if let entry = tile.entry, entry.isFolder {
+            showFolder(entry)
+            return
+        }
+        guard let path = tile.path else { return }
+        if options.bounces, !tile.isRunning, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { bounce(tile.id) }
+        Apps.open(path)
+    }
+
+    private func bounce(_ id: String) {
+        withAnimation(.easeOut(duration: 0.16)) { bouncing = id }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            withAnimation(.interpolatingSpring(stiffness: 260, damping: 9)) { self.bouncing = nil }
+        }
+    }
+
+    /// The apps of a folder as a menu, at the mouse.
+    func showFolder(_ entry: DockEntry) {
+        let menu = NSMenu()
+        let apps = entry.apps.filter(Apps.exists)
+        if apps.isEmpty {
+            let item = NSMenuItem(title: L("This folder is empty. Add apps in Dockiko."), action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        for path in apps {
+            let item = MenuAction.item(Apps.name(of: path)) { Apps.open(path) }
+            let icon = Apps.icon(path).copy() as? NSImage
+            icon?.size = NSSize(width: 20, height: 20)
+            item.image = icon
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(MenuAction.item(L("Change folder…")) { AppDelegate.shared?.openWindow(tab: .myDock) })
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    func keep(_ path: String) {
+        settings.change { prefs in
+            guard !prefs.myDock.entries.contains(where: { $0.path == path }) else { return }
+            prefs.myDock.entries.append(.app(path))
+        }
+    }
+
+    func remove(_ id: UUID) { settings.change { $0.myDock.entries.removeAll { $0.id == id } } }
+
+    /// Apps dropped on the bar or chosen in the window.
+    func add(_ urls: [URL]) {
+        let apps = urls.filter { $0.pathExtension == "app" }.map(\.path)
+        guard !apps.isEmpty else { return }
+        settings.change { prefs in
+            for path in apps where !prefs.myDock.entries.contains(where: { $0.path == path }) && prefs.myDock.entries.count < 200 {
+                prefs.myDock.entries.append(.app(path))
+            }
+        }
+    }
+}
+
+/// A menu item that runs a closure.
+final class MenuAction: NSObject {
+    private let action: () -> Void
+    private init(_ action: @escaping () -> Void) { self.action = action }
+    @objc private func run() { action() }
+
+    static func item(_ title: String, _ action: @escaping () -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(run), keyEquivalent: "")
+        let target = MenuAction(action)
+        item.target = target
+        item.representedObject = target
+        return item
+    }
+}
+
+// MARK: - The bar
+
+struct DockBar: View {
+    @ObservedObject var dock: MyDock
+    @ObservedObject var settings: AppSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let o = settings.values.myDock, size = o.iconSize, pad = size * 0.16
+        let vertical = o.edge != .bottom
+        let dark = DockBackground.isDark(o.theme)
+        let alignment: Alignment = o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing
+        let content = Group {
+            ForEach(Array(dock.tiles.enumerated()), id: \.element.id) { index, tile in
+                if tile.lineBefore {
+                    Rectangle().fill((dark ? Color.white : Color.black).opacity(0.25))
+                        .frame(width: vertical ? size * 0.7 : 1.5, height: vertical ? 1.5 : size * 0.7)
+                }
+                TileView(dock: dock, tile: tile, size: size, scale: scale(index), edge: o.edge, dark: dark)
+            }
+        }
+        let bar = Group {
+            if vertical { VStack(alignment: o.edge == .left ? .leading : .trailing, spacing: size * 0.18) { content } }
+            else { HStack(alignment: .bottom, spacing: size * 0.18) { content } }
+        }
+        .padding(vertical ? .vertical : .horizontal, size * 0.25)
+        .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, pad)
+        .background(alignment: alignment) {
+            DockBackground(theme: o.theme, corner: size * 0.38)
+                .frame(width: vertical ? size + pad * 2 : nil, height: vertical ? nil : size + pad * 2)
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.75), value: dock.hovered)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { dock.add([url]) } }
+                }
+            }
+            return true
+        }
+        bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, 4)
+    }
+
+    /// Bigger near the mouse, like the real Dock.
+    private func scale(_ index: Int) -> Double {
+        guard settings.values.myDock.magnifies, let hovered = dock.hovered, let at = dock.tiles.firstIndex(where: { $0.id == hovered }) else { return 1 }
+        let distance = Double(abs(index - at))
+        return 1 + 0.55 * max(0, 1 - distance / 2.2)
+    }
+}
+
+struct TileView: View {
+    @ObservedObject var dock: MyDock
+    let tile: DockTile
+    let size: Double
+    let scale: Double
+    let edge: DockEdge
+    let dark: Bool
+
+    var body: some View {
+        let side = size * scale, hovered = dock.hovered == tile.id
+        let lift = dock.bouncing == tile.id ? size * 0.45 : 0
+        let offset: CGSize = edge == .bottom ? CGSize(width: 0, height: -lift) : CGSize(width: edge == .left ? lift : -lift, height: 0)
+        icon(side)
+            .frame(width: side, height: side)
+            .offset(offset)
+            .overlay(alignment: edge == .bottom ? .bottom : edge == .left ? .leading : .trailing) {
+                if tile.isRunning {
+                    Circle().fill(dark ? Color.white : Color.black.opacity(0.75)).frame(width: 4.5, height: 4.5)
+                        .offset(x: edge == .left ? -size * 0.13 : edge == .right ? size * 0.13 : 0, y: edge == .bottom ? size * 0.13 : 0)
+                }
+            }
+            .overlay(alignment: edge == .bottom ? .top : edge == .left ? .trailing : .leading) {
+                if hovered {
+                    Text(tile.name).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Capsule().fill(.black.opacity(0.72)))
+                        .foregroundColor(.white)
+                        .offset(x: edge == .left ? 0 : 0, y: edge == .bottom ? -30 : 0)
+                        .alignmentGuide(edge == .left ? .trailing : .leading) { d in edge == .left ? d[.leading] - 10 : d[.trailing] + 10 }
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
+            }
+            .onTapGesture { dock.click(tile) }
+            .contextMenu { menu }
+            .help(tile.name)
+            .accessibilityElement()
+            .accessibilityLabel(tile.name)
+            .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder private func icon(_ side: Double) -> some View {
+        if let path = tile.path {
+            Image(nsImage: Apps.icon(path)).resizable().interpolation(.high)
+        } else if let entry = tile.entry {
+            FolderIcon(entry: entry, side: side, dark: dark)
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        if let path = tile.path {
+            Button(L("Open")) { Apps.open(path) }
+            Button(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            if tile.isRunning, let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == path }) {
+                Button(L("Quit")) { app.terminate() }
+            }
+            Divider()
+            if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
+            else { Button(L("Keep in My Dock")) { dock.keep(path) } }
+        } else if let entry = tile.entry {
+            Button(L("Open folder")) { dock.showFolder(entry) }
+            Button(L("Remove from My Dock")) { dock.remove(entry.id) }
+        }
+        Divider()
+        Button(L("Settings for My Dock…")) { AppDelegate.shared?.openWindow(tab: .myDock) }
+    }
+}
+
+/// A folder: a soft square with the first four apps in it.
+struct FolderIcon: View {
+    let entry: DockEntry
+    let side: Double
+    let dark: Bool
+
+    var body: some View {
+        let apps = Array(entry.apps.filter(Apps.exists).prefix(4))
+        RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+            .fill((dark ? Color.white : Color.white).opacity(dark ? 0.16 : 0.42))
+            .overlay(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 1))
+            .overlay {
+                if apps.isEmpty {
+                    Image(systemName: "folder.fill").font(.system(size: side * 0.42)).foregroundColor(.white.opacity(0.9))
+                } else {
+                    LazyVGrid(columns: [GridItem(.fixed(side * 0.34), spacing: side * 0.06), GridItem(.fixed(side * 0.34))], spacing: side * 0.06) {
+                        ForEach(apps, id: \.self) { path in
+                            Image(nsImage: Apps.icon(path)).resizable().interpolation(.high).frame(width: side * 0.34, height: side * 0.34)
+                        }
+                    }
+                }
+            }
+            .padding(side * 0.06)
+    }
+}

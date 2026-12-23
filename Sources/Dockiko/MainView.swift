@@ -1,0 +1,596 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// The window: a bar with pages at the top (like Curviko), and big friendly cards.
+
+struct MainView: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var state: ViewState
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let style = UIStyle(settings.values, dark: scheme == .dark)
+        VStack(spacing: 0) {
+            topBar
+            Divider().opacity(0.5)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let message = state.message { Banner(text: message) { state.message = nil } }
+                    switch state.tab {
+                    case .home: HomePage(settings: settings, state: state)
+                    case .realDock: RealDockPage(dock: RealDock.shared)
+                    case .myDock: MyDockPage(settings: settings)
+                    case .search: SearchPage(settings: settings)
+                    case .settings: SettingsPage(settings: settings)
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: 980)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(ThemeBackground(style: style).ignoresSafeArea())
+        .tint(Color.accent)
+        .frame(minWidth: 760, minHeight: 560)
+        // Each page knows the words of the language chosen now.
+        .id(settings.values.language)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                Text("Dockiko").font(.system(size: 15, weight: .semibold))
+                Text(L("Beta")).font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Capsule().fill(Color(hex: 0xFFB347).opacity(0.35)))
+            }
+            HStack(spacing: 2) {
+                ForEach(AppTab.allCases) { tab in
+                    let on = state.tab == tab
+                    Button { state.tab = tab } label: {
+                        Label(tab.title, systemImage: tab.symbol).labelStyle(.titleAndIcon)
+                            .font(.system(size: 13, weight: on ? .semibold : .regular))
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(Color.primary.opacity(on ? 0.12 : 0)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(Capsule().fill(Color.primary.opacity(0.05)))
+            Spacer()
+        }
+        .padding(.leading, 84).padding(.trailing, 20).frame(height: 52)
+    }
+}
+
+// MARK: - Building blocks
+
+struct Card<Content: View>: View {
+    var title: String?
+    var subtitle: String?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let title {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    if let subtitle { Text(subtitle).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
+            }
+            content
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.background.opacity(0.72)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+    }
+}
+
+/// The big coloured card at the top of a page.
+struct Hero<Content: View>: View {
+    let title: String
+    let text: String
+    var colours: [Color] = [Color(hex: 0xFFE2A8), Color(hex: 0xFFC8A0), Color(hex: 0xFFB0A0)]
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 24) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.system(size: 28, weight: .bold)).foregroundColor(.black.opacity(0.85))
+                Text(text).font(.system(size: 14)).foregroundColor(.black.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            content
+        }
+        .padding(26)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(LinearGradient(colors: colours, startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .environment(\.colorScheme, .light)
+    }
+}
+
+struct Banner: View {
+    let text: String
+    let close: () -> Void
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "info.circle.fill").foregroundColor(.orange)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: close) { Image(systemName: "xmark").font(.caption.weight(.bold)) }.buttonStyle(.plain).accessibilityLabel(L("Close"))
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.orange.opacity(0.13)))
+    }
+}
+
+struct SwitchRow: View {
+    let title: String
+    var help: String?
+    @Binding var isOn: Bool
+
+    init(_ title: String, help: String? = nil, _ isOn: Binding<Bool>) {
+        (self.title, self.help, self._isOn) = (title, help, isOn)
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let help { Text(help).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+        }
+        .toggleStyle(.switch)
+    }
+}
+
+struct SliderRow: View {
+    let title: String
+    var help: String?
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double?
+    let low: String
+    let high: String
+    var shown: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                if let shown { Text(shown).monospacedDigit().foregroundColor(.secondary) }
+            }
+            if let step { Slider(value: $value, in: range, step: step) } else { Slider(value: $value, in: range) }
+            HStack {
+                Text(low)
+                Spacer()
+                Text(high)
+            }
+            .font(.caption).foregroundColor(.secondary)
+            if let help { Text(help).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+extension AppSettings {
+    /// A binding to one setting.
+    func binding<T>(_ path: WritableKeyPath<Preferences, T>) -> Binding<T> {
+        Binding(get: { self.values[keyPath: path] }, set: { new in self.change { $0[keyPath: path] = new } })
+    }
+}
+
+// MARK: - Start
+
+struct HomePage: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var state: ViewState
+    @ObservedObject private var real = RealDock.shared
+
+    var body: some View {
+        Hero(title: L("Make your Dock your own."), text: L("Dockiko makes the Dock and searching on your Mac your own: set up the real Dock easily, put a Dock of your own on the screen, and find anything with one shortcut.")) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 104, height: 104)
+        }
+        HStack(alignment: .top, spacing: 16) {
+            part(.realDock, L("Real Dock"), L("Size, place, hiding faster, empty spaces. Always with a way back."),
+                 real.backupDate == nil ? L("Not changed yet") : L("Changed by Dockiko"))
+            part(.myDock, L("My Dock"), L("A Dock of your own with themes, folders and animations."),
+                 settings.values.myDock.isOn ? L("On") : L("Off"))
+            part(.search, L("Search bar"), L("Apps, files, folders and sums, with %@.", settings.values.search.hotKey.title),
+                 settings.values.search.isOn ? L("On") : L("Off"))
+        }
+        if real.backupDate != nil {
+            Card(title: L("Back to your old Dock"), subtitle: L("Dockiko kept a copy of your Dock from before its first change. One click puts it back.")) {
+                Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { real.restoreOriginal() } }.disabled(real.isBusy)
+            }
+        }
+        Card(title: L("Good to know")) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(L("Dockiko only uses the settings macOS itself has for the Dock. It never asks you to turn off any security."), systemImage: "lock.shield")
+                Label(L("Other app icons are Ikooniko's work: Dockiko shows the icons your apps have."), systemImage: "app.gift")
+                Label(L("Dockiko needs no internet and counts nothing."), systemImage: "wifi.slash")
+            }
+            .font(.callout).foregroundColor(.secondary)
+        }
+    }
+
+    private func part(_ tab: AppTab, _ title: String, _ text: String, _ status: String) -> some View {
+        Button { state.tab = tab } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: tab.symbol).font(.system(size: 22, weight: .semibold)).foregroundColor(Color(hex: 0xF26B3A))
+                Text(title).font(.headline)
+                Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Text(status).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+            }
+            .padding(18).frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.background.opacity(0.72)))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Real Dock
+
+struct RealDockPage: View {
+    @ObservedObject var dock: RealDock
+
+    var body: some View {
+        Hero(title: L("Your real Dock"), text: L("Choose, look at the example, and press Apply. The Dock disappears for a moment while macOS reads the new settings.")) {
+            DockPreview(values: dock.draft).frame(width: 260, height: 160)
+        }
+        HStack(spacing: 10) {
+            Button(L("Apply")) { dock.apply() }.keyboardShortcut(.defaultAction).disabled(!dock.hasChanges || dock.isBusy)
+            Button(L("Undo my choices")) { dock.draft = dock.current }.disabled(!dock.hasChanges || dock.isBusy)
+            if dock.isBusy { ProgressView().controlSize(.small) }
+            Spacer()
+            Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { dock.restoreOriginal() } }
+                .disabled(dock.backupDate == nil || dock.isBusy)
+                .help(dock.backupDate == nil ? L("Dockiko keeps a copy of your Dock before its first change.") : "")
+        }
+        if let message = dock.message { Banner(text: message) { dock.message = nil } }
+
+        Card(title: L("Size and place")) {
+            SliderRow(title: L("Size of the icons"), value: $dock.draft.size, range: RealDockValues.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(dock.draft.size))")
+            SwitchRow(L("Make icons bigger under the mouse"), help: L("Called magnification. The icon under your mouse grows."), $dock.draft.magnifies)
+            if dock.draft.magnifies {
+                SliderRow(title: L("How big"), value: $dock.draft.magnifiedSize, range: RealDockValues.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(dock.draft.magnifiedSize))")
+            }
+            Picker(L("Place on the screen"), selection: $dock.draft.edge) {
+                ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+        Card(title: L("Hiding")) {
+            SwitchRow(L("Hide the Dock by itself"), help: L("The Dock goes away, and comes back when you move the mouse to the edge."), $dock.draft.autohide)
+            if dock.draft.autohide {
+                SliderRow(title: L("Wait before it comes up"), value: $dock.draft.hideDelay, range: 0...2, step: 0.1, low: L("At once"), high: L("2 seconds"),
+                          shown: String(format: "%.1f s", dock.draft.hideDelay))
+                SliderRow(title: L("Speed of sliding in and out"), value: $dock.draft.hideDuration, range: 0...2, step: 0.1, low: L("Very fast"), high: L("Slow"),
+                          shown: dock.draft.hideDuration == 1 ? L("Normal") : String(format: "%.1f×", dock.draft.hideDuration))
+                HStack {
+                    Button(L("Quick and snappy")) { (dock.draft.hideDelay, dock.draft.hideDuration) = (0, 0.3) }
+                    Button(L("Like macOS")) { (dock.draft.hideDelay, dock.draft.hideDuration) = (0.5, 1) }
+                }
+            }
+        }
+        Card(title: L("Apps and windows")) {
+            SwitchRow(L("Show recent apps"), help: L("Apps you used lately, in an extra part of the Dock."), $dock.draft.showsRecents)
+            SwitchRow(L("Bounce when an app opens"), $dock.draft.bouncesOnOpen)
+            SwitchRow(L("Put windows into their app's icon"), help: L("A window you make small goes into the icon of its app, not next to the bin."), $dock.draft.minimizeIntoApp)
+            Picker(L("Effect when a window gets small"), selection: $dock.draft.minimizeEffect) {
+                ForEach(MinimizeEffect.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+        Card(title: L("Empty spaces"), subtitle: L("Room between apps, to make groups. A new space comes at the end of your apps; drag it to the right place in the Dock.")) {
+            HStack {
+                Button(L("Add a big space")) { dock.addSpacer(small: false) }
+                Button(L("Add a small space")) { dock.addSpacer(small: true) }
+                Spacer()
+                Button(L("Remove all spaces (%@)", "\(dock.spacers)")) { dock.removeSpacers() }.disabled(dock.spacers == 0)
+            }
+            .disabled(dock.isBusy)
+            Text(L("Spaces are added at once; the Dock restarts.")).font(.caption).foregroundColor(.secondary)
+        }
+    }
+}
+
+/// A small screen with the Dock as you chose it.
+struct DockPreview: View {
+    let values: RealDockValues
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let size = 6 + values.size / 128 * 16
+            let count = 6, gap = 3.0
+            let length = Double(count) * (size + gap) + 8
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x5A6BD8), Color(hex: 0xB26BD8), Color(hex: 0xFF9A6B)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.6), lineWidth: 2)
+                Rectangle().fill(.white.opacity(0.35)).frame(height: 8).frame(maxHeight: .infinity, alignment: .top).clipShape(RoundedRectangle(cornerRadius: 12))
+                let bar = Group {
+                    ForEach(0..<count, id: \.self) { index in
+                        let grow = values.magnifies && index == 2 ? 1 + (values.magnifiedSize - values.size) / 128 : 1
+                        RoundedRectangle(cornerRadius: size * 0.25)
+                            .fill([Color(hex: 0xFFC83D), Color(hex: 0x6FD3FF), Color(hex: 0x34C76A), Color(hex: 0xFF6A3D), Color(hex: 0xB04CF0), Color.white][index])
+                            .frame(width: size * max(grow, 1), height: size * max(grow, 1))
+                    }
+                }
+                Group {
+                    if values.edge == .bottom { HStack(alignment: .bottom, spacing: gap) { bar } } else { VStack(spacing: gap) { bar } }
+                }
+                .padding(4)
+                .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.4)).frame(width: values.edge == .bottom ? length : size + 8, height: values.edge == .bottom ? size + 8 : length),
+                            alignment: values.edge == .bottom ? .bottom : values.edge == .left ? .leading : .trailing)
+                .opacity(values.autohide ? 0.35 : 1)
+                .frame(width: w - 12, height: h - 16, alignment: values.edge == .bottom ? .bottom : values.edge == .left ? .leading : .trailing)
+                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: values)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - My Dock
+
+struct MyDockPage: View {
+    @ObservedObject var settings: AppSettings
+    @Local private var openFolder: UUID?
+
+    var body: some View {
+        let my = settings.values.myDock
+        Hero(title: L("My Dock"), text: L("A Dock of Dockiko itself, at the edge of the screen. With themes, folders like \"Work\" or \"Games\", and gentle animations. It works next to the real Dock, or in its place."),
+             colours: [Color(hex: 0xFFD27A), Color(hex: 0xFF9F6B), Color(hex: 0xF0788C)]) {
+            Toggle("", isOn: Binding(get: { my.isOn }, set: { on in if on { MyDock.shared.turnOn() } else { settings.change { $0.myDock.isOn = false } } }))
+                .toggleStyle(.switch).controlSize(.large).labelsHidden().accessibilityLabel(L("My Dock"))
+        }
+        Card(title: L("Theme"), subtitle: L("The search bar gets the same theme.")) {
+            HStack(spacing: 12) {
+                ForEach(DockTheme.allCases) { theme in
+                    let on = my.theme == theme
+                    Button { settings.change { $0.myDock.theme = theme } } label: {
+                        VStack(spacing: 6) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(hex: 0x8A8FA8).opacity(0.35))
+                                HStack(spacing: 5) {
+                                    ForEach(0..<4, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.9)).frame(width: 14, height: 14) }
+                                }
+                                .padding(.horizontal, 9).padding(.vertical, 7)
+                                .background(DockBackground(theme: theme, corner: 10))
+                            }
+                            .frame(height: 64)
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.accent : Color.primary.opacity(0.12), lineWidth: on ? 3 : 1))
+                            Text(theme.title).font(.caption.weight(on ? .semibold : .regular))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).frame(maxWidth: .infinity)
+                    .accessibilityLabel(theme.title).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            if my.theme == .wallpaper {
+                Text(L("Takes the colour of your wallpaper, also a Velieko wallpaper, and changes along with it.")).font(.caption).foregroundColor(.secondary)
+            }
+        }
+        Card(title: L("Look and feel")) {
+            Picker(L("Place on the screen"), selection: settings.binding(\.myDock.edge)) {
+                ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            SliderRow(title: L("Size of the icons"), value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(my.iconSize))")
+            SwitchRow(L("Make icons bigger under the mouse"), settings.binding(\.myDock.magnifies))
+            SwitchRow(L("Bounce when an app opens"), help: L("Not when the Mac is set to reduce motion."), settings.binding(\.myDock.bounces))
+            SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
+            SwitchRow(L("Hide the real Dock"), help: L("Turns on hiding of the real Dock, so My Dock takes its place. Turn this off and the real Dock comes back as it was."), settings.binding(\.myDock.hidesRealDock))
+        }
+        Card(title: L("Apps and folders"), subtitle: L("Drag to change the order. You can also drop apps on My Dock itself.")) {
+            List {
+                ForEach(my.entries) { entry in entryRow(entry) }
+                    .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .frame(height: min(max(Double(my.entries.count) * 44 + Double(openFolderHeight), 120), 420))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            HStack {
+                Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }
+                Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
+                Spacer()
+                Button(L("Start again with the apps of the real Dock")) {
+                    settings.change { $0.myDock.isFilled = false }
+                    MyDock.shared.turnOn()
+                }
+            }
+        }
+    }
+
+    private var openFolderHeight: Int {
+        guard let openFolder, let folder = settings.values.myDock.entries.first(where: { $0.id == openFolder }) else { return 0 }
+        return 60 + folder.apps.count * 30
+    }
+
+    @ViewBuilder private func entryRow(_ entry: DockEntry) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                if let path = entry.path {
+                    Image(nsImage: Apps.icon(path)).resizable().frame(width: 28, height: 28)
+                    Text(entry.name)
+                    if !Apps.exists(path) { Text(L("(not found)")).foregroundColor(.secondary) }
+                } else {
+                    Image(systemName: "folder.fill").font(.system(size: 20)).foregroundColor(Color(hex: 0xF2A23A)).frame(width: 28)
+                    TextField(L("Name of the folder"), text: Binding(get: { entry.name }, set: { new in rename(entry.id, String(new.prefix(40))) }))
+                        .textFieldStyle(.roundedBorder).frame(maxWidth: 200)
+                    Text(L("%@ apps", "\(entry.apps.count)")).foregroundColor(.secondary)
+                    Button(openFolder == entry.id ? L("Done") : L("Change")) { openFolder = openFolder == entry.id ? nil : entry.id }
+                }
+                Spacer()
+                Button { settings.change { $0.myDock.entries.removeAll { $0.id == entry.id } } } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless).help(L("Remove from My Dock")).accessibilityLabel(L("Remove from My Dock"))
+            }
+            if entry.isFolder, openFolder == entry.id {
+                ForEach(entry.apps, id: \.self) { path in
+                    HStack {
+                        Image(nsImage: Apps.icon(path)).resizable().frame(width: 20, height: 20)
+                        Text(Apps.name(of: path)).font(.callout)
+                        Spacer()
+                        Button { changeFolder(entry.id) { $0.removeAll { $0 == path } } } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless)
+                            .accessibilityLabel(L("Remove from the folder"))
+                    }
+                    .padding(.leading, 38)
+                }
+                Button(L("Add apps to this folder…")) {
+                    if let urls = Self.chooseApps() {
+                        changeFolder(entry.id) { apps in for url in urls where !apps.contains(url.path) && apps.count < 200 { apps.append(url.path) } }
+                    }
+                }
+                .padding(.leading, 38)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func rename(_ id: UUID, _ name: String) {
+        settings.change { prefs in if let i = prefs.myDock.entries.firstIndex(where: { $0.id == id }) { prefs.myDock.entries[i].name = name } }
+    }
+
+    private func changeFolder(_ id: UUID, _ body: (inout [String]) -> Void) {
+        settings.change { prefs in if let i = prefs.myDock.entries.firstIndex(where: { $0.id == id }) { body(&prefs.myDock.entries[i].apps) } }
+    }
+
+    static func chooseApps() -> [URL]? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = L("Add")
+        return panel.runModal() == .OK ? panel.urls : nil
+    }
+}
+
+// MARK: - Search bar
+
+struct SearchPage: View {
+    @ObservedObject var settings: AppSettings
+    @Local private var taken = false
+
+    var body: some View {
+        let s = settings.values.search
+        Hero(title: L("Search bar"), text: L("Press %@ anywhere: find apps, files and folders, do a quick sum, or open an app of the family. In the same theme as My Dock.", s.hotKey.title),
+             colours: [Color(hex: 0xFFE7A0), Color(hex: 0xFFC27A), Color(hex: 0xFF9F80)]) {
+            VStack(spacing: 10) {
+                Toggle("", isOn: settings.binding(\.search.isOn)).toggleStyle(.switch).controlSize(.large).labelsHidden().accessibilityLabel(L("Search bar"))
+                Button(L("Try it")) { Search.shared.show() }.disabled(!s.isOn)
+            }
+        }
+        Card(title: L("Shortcut")) {
+            Picker(L("Open the search bar with"), selection: settings.binding(\.search.hotKey)) {
+                ForEach(HotKeyChoice.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if taken {
+                Label(L("Another app already uses this shortcut. Choose another one."), systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.callout)
+            }
+            if s.hotKey == .optionSpace {
+                Text(L("Good to know: in text, ⌥ Space normally types a space that does not break. While Dockiko uses it, that space is gone.")).font(.caption).foregroundColor(.secondary)
+            }
+            if s.hotKey == .commandSpace {
+                Text(L("⌘ Space only works for Dockiko after you turned it off for Spotlight, see below.")).font(.caption).foregroundColor(.orange)
+            }
+        }
+        .onAppear { taken = HotKey.shared.isTaken }
+        .onChange(of: s.hotKey) { _ in DispatchQueue.main.async { taken = HotKey.shared.isTaken } }
+        Card(title: L("What it finds")) {
+            SwitchRow(L("Files and folders"), help: L("In your home folder, through the index macOS already keeps. Apps, sums and quick actions are always on."), settings.binding(\.search.searchesFiles))
+            Text(L("Sums: type for example 12*4+3, 20% or (5+3)/2. Return copies the answer.")).font(.caption).foregroundColor(.secondary)
+            Text(L("Quick actions: type \"dock\", or the name of an app of the family such as Velieko or Curviko.")).font(.caption).foregroundColor(.secondary)
+            Button(L("Forget the apps I opened lately")) { settings.change { $0.search.recent = [] } }.disabled(s.recent.isEmpty)
+        }
+        Card(title: L("Use ⌘ Space for Dockiko"), subtitle: L("⌘ Space belongs to Spotlight. Dockiko never changes that by itself, but you can do it in three steps:")) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L("1. Open System Settings → Keyboard → Keyboard Shortcuts → Spotlight."))
+                Text(L("2. Turn off \"Show Spotlight search\"."))
+                Text(L("3. Choose ⌘ Space above."))
+            }
+            .font(.callout)
+            HStack {
+                Button(L("Open keyboard settings")) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") { NSWorkspace.shared.open(url) }
+                }
+                Text(L("To undo it: turn Spotlight's shortcut on again.")).font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Settings
+
+struct SettingsPage: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject private var updates = Updates.shared
+    @Local private var login = LoginItem.isOn
+    @Local private var loginProblem: String?
+
+    var body: some View {
+        Card(title: L("General")) {
+            Picker(L("Language"), selection: settings.binding(\.language)) {
+                Text(L("Like the Mac")).tag("system")
+                Text("English").tag("en")
+                Text("Nederlands").tag("nl")
+            }
+            .frame(maxWidth: 360)
+            SwitchRow(L("Open at login"), Binding(get: { login }, set: { on in
+                loginProblem = LoginItem.set(on)
+                login = LoginItem.isOn
+            }))
+            if let loginProblem { Text(loginProblem).font(.caption).foregroundColor(.orange) }
+            SwitchRow(L("Icon in the menu bar"), help: L("Without it, open Dockiko again to get to this window."), settings.binding(\.showsMenuIcon))
+        }
+        Card(title: L("App style"), subtitle: L("How this window looks: the same nine themes as the other apps of the family. Nuviko can set them all at once.")) {
+            AppStylePicker(settings: settings)
+            HStack {
+                Picker(L("Light or dark"), selection: settings.binding(\.uiAppearance)) {
+                    ForEach(UIAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .frame(maxWidth: 300)
+                Picker(L("Effect"), selection: settings.binding(\.uiEffect)) {
+                    ForEach(UIEffect.allCases) { Text($0.title).tag($0) }
+                }
+                .frame(maxWidth: 300)
+            }
+        }
+        Card(title: L("Updates")) {
+            OfflineNotice(.updates, dutch: settings.isDutch)
+            SwitchRow(L("Check once a day"), help: L("Only the question \"what is the newest version?\" goes to GitHub. Nothing about you or your Mac."), settings.binding(\.checksForUpdates))
+            HStack {
+                Button(L("Check now")) { updates.checkNow() }.disabled(updates.isUpdating)
+                if let release = updates.available {
+                    Button(L("Install version %@", release.version)) { updates.install() }.disabled(updates.isUpdating)
+                }
+                if let note = updates.note { Text(note).font(.callout).foregroundColor(.secondary) }
+            }
+        }
+        Card(title: L("About Dockiko")) {
+            Text("Dockiko \(AppInfo.version) (\(AppInfo.build)) · " + L("Beta")).font(.callout)
+            Text(L("Dockiko is free and part of the Catelixs family. All source code is on GitHub. No account, no tracking, nothing is counted.")).font(.callout).foregroundColor(.secondary)
+            HStack {
+                Button(L("Report a problem…")) { NSWorkspace.shared.open(ProblemReport.url) }
+                Button(L("More apps…")) { NuvikoFamily.show(dutch: settings.isDutch) }
+                Button(L("Show settings folder")) {
+                    try? FileManager.default.createDirectory(at: AppInfo.home, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(AppInfo.home)
+                }
+            }
+        }
+    }
+}

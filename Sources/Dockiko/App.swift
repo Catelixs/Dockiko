@@ -1,0 +1,260 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@main
+enum Main {
+    static func main() {
+        if CommandLine.arguments.contains("--self-test") {
+            exit(SelfTest.run() ? 0 : 1)
+        }
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+}
+
+enum AppTab: String, CaseIterable, Identifiable {
+    case home, realDock, myDock, search, settings
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .home: return L("Start")
+        case .realDock: return L("Real Dock")
+        case .myDock: return L("My Dock")
+        case .search: return L("Search bar")
+        case .settings: return L("Settings")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .home: return "house"
+        case .realDock: return "slider.horizontal.3"
+        case .myDock: return "dock.rectangle"
+        case .search: return "text.magnifyingglass"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+/// Which page the window shows, and a short message at the top.
+final class ViewState: ObservableObject {
+    static let shared = ViewState()
+    @Published var tab = AppTab.home
+    @Published var message: String?
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    static weak var shared: AppDelegate?
+    private var statusItem: NSStatusItem?
+    private var window: NSWindow?
+    private var subscriptions = Set<AnyCancellable>()
+    private let settings = AppSettings.shared
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.shared = self
+        // Two copies would each put a Dock on the screen.
+        if let id = Bundle.main.bundleIdentifier, !AppInfo.isTest,
+           let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) {
+            other.activate(options: [])
+            NSApp.terminate(nil)
+            return
+        }
+        makeMainMenu()
+        showStatusItem(settings.values.showsMenuIcon)
+        if settings.isDamaged { ViewState.shared.message = L("Your settings could not be read. A copy of the file was kept, and Dockiko started fresh.") }
+        if AppInfo.isRunningFromDownload { ViewState.shared.message = L("Tip: drag Dockiko to Applications, so it can open at login and update itself.") }
+
+        MyDock.shared.start()
+        Search.shared.start()
+        // Nuviko can see Dockiko and give it the same style as the other apps.
+        NuvikoLink.start(isOn: !AppInfo.isTest, theme: { AppSettings.shared.values.uiTheme.rawValue }) { name in
+            guard let theme = UITheme(rawValue: name) else { return false }
+            AppSettings.shared.change { $0.uiTheme = theme; $0.uiEffect = .theme }
+            return true
+        }
+        // Once, at the third start: the other apps of the family, and Nuviko that installs them.
+        NuvikoFamily.start(isOn: !AppInfo.isTest, dutch: { AppSettings.shared.isDutch })
+
+        settings.$values.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] new in
+            self?.window?.appearance = new.uiAppearance.appearance
+            self?.showStatusItem(new.showsMenuIcon)
+        }.store(in: &subscriptions)
+        settings.$values.map(\.language).removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.makeMainMenu()
+            MyDock.shared.rebuild()
+        }.store(in: &subscriptions)
+
+        // Not when the Mac starts it at login, or Nuviko after an update.
+        let isLogin = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        if !CommandLine.arguments.contains("--background") && !isLogin || settings.isFirstStart || !settings.values.showsMenuIcon {
+            openWindow()
+        }
+        // For screenshots and tests: open on one page, or with the search bar.
+        if let index = CommandLine.arguments.firstIndex(of: "--tab"), index + 1 < CommandLine.arguments.count, let tab = AppTab(rawValue: CommandLine.arguments[index + 1]) {
+            openWindow(tab: tab)
+        }
+        if CommandLine.arguments.contains("--search") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Search.shared.show() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openWindow()
+        return false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // Something else may have changed the Dock meanwhile.
+        RealDock.shared.reload()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { settings.saveNow() }
+
+    // MARK: Window
+
+    @objc func openWindowFromMenu() { openWindow(tab: nil) }
+    func openWindow() { openWindow(tab: nil) }
+
+    func openWindow(tab: AppTab?) {
+        if let tab { ViewState.shared.tab = tab }
+        if window == nil {
+            let new = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 680), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                               backing: .buffered, defer: false)
+            new.title = "Dockiko"
+            new.titlebarAppearsTransparent = true
+            new.titleVisibility = .hidden
+            new.minSize = NSSize(width: 760, height: 560)
+            new.isReleasedWhenClosed = false
+            new.delegate = self
+            new.appearance = settings.values.uiAppearance.appearance
+            new.contentView = NSHostingView(rootView: MainView(settings: settings, state: ViewState.shared))
+            new.setFrameAutosaveName("Dockiko")
+            if !new.setFrameUsingName("Dockiko") { new.center() }
+            window = new
+        }
+        NSApp.setActivationPolicy(.regular)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === window else { return }
+        // Without the window there is nothing to keep in memory.
+        window?.contentView = nil
+        window = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            // Not at once: opened again right away, the Dock would keep an extra icon.
+            if self?.window == nil { NSApp.setActivationPolicy(.accessory) }
+        }
+    }
+
+    // MARK: Menus
+
+    private func makeMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(NSMenuItem(title: L("About Dockiko"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
+        appMenu.addItem(.separator())
+        add(appMenu, L("Settings…"), #selector(openSettings), ",")
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: L("Hide Dockiko"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem(title: L("Quit Dockiko"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        // Without an Edit menu, copy and paste would not work in text fields.
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: L("Edit"))
+        edit.addItem(NSMenuItem(title: L("Undo"), action: Selector(("undo:")), keyEquivalent: "z"))
+        edit.addItem(NSMenuItem(title: L("Redo"), action: Selector(("redo:")), keyEquivalent: "Z"))
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: L("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: L("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: L("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: L("Window"))
+        windowMenu.addItem(NSMenuItem(title: L("Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenu.addItem(NSMenuItem(title: L("Minimise"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowItem.submenu = windowMenu
+        main.addItem(windowItem)
+        NSApp.mainMenu = main
+    }
+
+    @objc private func openSettings() { openWindow(tab: .settings) }
+
+    private func showStatusItem(_ shows: Bool) {
+        if !shows {
+            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+            statusItem = nil
+            return
+        }
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: AppInfo.name)
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    /// Built again every time it opens, so it is always up to date.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === statusItem?.menu else { return }
+        menu.removeAllItems()
+        add(menu, L("Open Dockiko…"), #selector(openWindowFromMenu))
+        let s = settings.values
+        if s.search.isOn { add(menu, L("Search…") + "   " + s.search.hotKey.title, #selector(openSearch)) }
+        menu.addItem(.separator())
+        add(menu, L("My Dock"), #selector(toggleMyDock)).state = s.myDock.isOn ? .on : .off
+        add(menu, L("Settings of the real Dock…"), #selector(openRealDock))
+        if RealDock.shared.backupDate != nil { add(menu, L("Back to my old Dock…"), #selector(askRestore)) }
+        if let release = Updates.shared.available { add(menu, L("Version %@ is available", release.version) + "…", #selector(openSettings)) }
+        menu.addItem(.separator())
+        add(menu, L("Open at login"), #selector(toggleLogin)).state = LoginItem.isOn ? .on : .off
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: L("Quit Dockiko"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    @discardableResult private func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        menu.addItem(item)
+        return item
+    }
+
+    @objc private func openSearch() { Search.shared.show() }
+    @objc private func openRealDock() { openWindow(tab: .realDock) }
+
+    @objc private func toggleMyDock() {
+        if settings.values.myDock.isOn { settings.change { $0.myDock.isOn = false } } else { MyDock.shared.turnOn() }
+    }
+
+    @objc private func toggleLogin() {
+        if let problem = LoginItem.set(!LoginItem.isOn) {
+            ViewState.shared.message = problem
+            openWindow()
+        }
+    }
+
+    @objc func askRestore() {
+        NSApp.activate(ignoringOtherApps: true)
+        if Self.confirmRestore() { RealDock.shared.restoreOriginal() }
+    }
+
+    /// Always asked first: the Dock restarts, and the settings of before Dockiko come back.
+    static func confirmRestore() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = L("Back to your old Dock?")
+        alert.informativeText = L("The size, place, hiding and other settings go back to how they were before Dockiko changed them. Spaces Dockiko added go away. Your apps in the Dock stay where they are.")
+        alert.addButton(withTitle: L("Back to my old Dock"))
+        alert.addButton(withTitle: L("Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+}

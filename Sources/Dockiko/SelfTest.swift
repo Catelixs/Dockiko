@@ -1,0 +1,162 @@
+import AppKit
+
+/// `Dockiko --self-test`: checks the parts that must never go wrong. Works in a temporary folder and a test domain,
+/// so it never touches the real Dock or the real settings.
+enum SelfTest {
+    private static var failures = 0
+
+    static func check(_ name: String, _ ok: Bool) {
+        print(ok ? "ok    " : "FAILED", name)
+        if !ok { failures += 1 }
+    }
+
+    static func run() -> Bool {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dockiko-test-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        setenv("DOCKIKO_HOME", folder.path, 1)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        translations()
+        calculator()
+        settings(folder)
+        realDock(folder)
+        search()
+        print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
+        return failures == 0
+    }
+
+    /// Every text in the code has a Dutch entry, and no entry is empty.
+    private static func translations() {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var missing: [String] = []
+        let pattern = try! NSRegularExpression(pattern: #"\bL\("((?:[^"\\]|\\.)*)""#)
+        for file in (try? FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "swift" {
+            guard !file.lastPathComponent.hasPrefix("Nuviko"), let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let range = Range(match.range(at: 1), in: text) else { continue }
+                // The text as Swift reads it: \" is a quote.
+                let key = String(text[range]).replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\n", with: "\n")
+                if Translations.dutch[key] == nil { missing.append(key) }
+            }
+        }
+        if !missing.isEmpty { print("       missing in Dutch:\n" + Set(missing).sorted().map { "         \"\($0)\"" }.joined(separator: "\n")) }
+        check("every text has a Dutch translation", missing.isEmpty)
+        check("no Dutch translation is empty", Translations.dutch.values.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
+        let formats = Translations.dutch.filter { $0.key.components(separatedBy: "%@").count != $0.value.components(separatedBy: "%@").count }
+        check("translations keep their %@ places", formats.isEmpty)
+        Translations.use("nl")
+        check("Dutch is used when chosen", L("Apply") == "Toepassen")
+        Translations.use("en")
+        check("English is used when chosen", L("Apply") == "Apply")
+    }
+
+    private static func calculator() {
+        func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-9 } ?? false }
+        check("12*4+3 is 51", near(Calculator.evaluate("12*4+3"), 51))
+        check("brackets come first", near(Calculator.evaluate("(5+3)/2"), 4))
+        check("a comma is a decimal point", near(Calculator.evaluate("1,5+1"), 2.5))
+        check("× and ÷ work", near(Calculator.evaluate("6×7÷2"), 21))
+        check("percent", near(Calculator.evaluate("200*10%"), 20))
+        check("powers go from the right", near(Calculator.evaluate("2^3^2"), 512))
+        check("minus in front", near(Calculator.evaluate("-3+5"), 2))
+        check("dividing by zero gives nothing", Calculator.evaluate("1/0") == nil)
+        check("half a sum gives nothing", Calculator.evaluate("5-") == nil && Calculator.evaluate("((2)") == nil && Calculator.evaluate("1..2+1") == nil)
+        check("words are no sum", Calculator.evaluate("safari") == nil && !Calculator.looksLikeSum("2024 report"))
+        check("very deep brackets do no harm", Calculator.evaluate(String(repeating: "(", count: 150) + "1" + String(repeating: ")", count: 150)) == nil)
+        check("a very long text is no sum", Calculator.evaluate(String(repeating: "1+", count: 200) + "1") == nil)
+        check("an answer reads well in Dutch", Calculator.format(2.5, dutch: true) == "2,5" && Calculator.format(1234, dutch: false) == "1,234")
+    }
+
+    private static func settings(_ folder: URL) {
+        let file = folder.appendingPathComponent("settings.json")
+        let fresh = AppSettings(file: file)
+        check("a new Mac starts fresh", fresh.isFirstStart && !fresh.isDamaged && fresh.values == Preferences())
+        fresh.change { $0.myDock.entries = [.folder("Games", ["/System/Applications/Chess.app"])]; $0.myDock.theme = .night }
+        fresh.saveNow()
+        let again = AppSettings(file: file)
+        check("settings come back after a restart", again.values.myDock.theme == .night && again.values.myDock.entries.first?.apps == ["/System/Applications/Chess.app"])
+
+        try? Data(#"{"language":"nl","myDock":{"iconSize":9999,"theme":"nonsense","entries":[{"name":"x"}]},"search":{"hotKey":"what"}}"#.utf8).write(to: file)
+        let odd = AppSettings(file: file)
+        check("odd values get their default, the rest stays", odd.values.language == "nl" && odd.values.myDock.iconSize == 96 && odd.values.myDock.theme == .sun
+              && odd.values.search.hotKey == .optionSpace && odd.values.myDock.entries.count == 1 && !odd.isDamaged)
+
+        try? Data("{ half a file".utf8).write(to: file)
+        let damaged = AppSettings(file: file)
+        check("a damaged file is kept as a copy", damaged.isDamaged && FileManager.default.fileExists(atPath: folder.appendingPathComponent("settings-damaged-1.json").path))
+        Translations.use("en")
+    }
+
+    private static func realDock(_ folder: URL) {
+        let domain = PreferenceDomain(name: "io.github.catelixs.dockiko.selftest")
+        defer {
+            for key in RealDockValues.keys + ["persistent-apps"] { domain.write(key, nil) }
+            domain.sync()
+            let plist = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences/\(domain.name).plist")
+            try? FileManager.default.removeItem(at: plist)
+        }
+        domain.write("tilesize", 40)
+        domain.write("orientation", "left")
+        domain.write("autohide", false)
+        domain.write("persistent-apps", [["tile-data": ["file-data": ["_CFURLString": "file:///System/Applications/Calendar.app/", "_CFURLStringType": 15]], "tile-type": "file-tile"],
+                                         ["tile-data": [String: Any](), "tile-type": "spacer-tile"]])
+        domain.sync()
+        var restarts = 0
+        let backup = folder.appendingPathComponent("Original Dock.plist")
+        let dock = RealDock(domain: domain, backupFile: backup) { restarts += 1 }
+        check("the Dock is read as it is", dock.current.size == 40 && dock.current.edge == .left && !dock.current.autohide && dock.spacers == 1)
+        check("the apps of the Dock are found", domain.appsInDock == ["/System/Applications/Calendar.app"])
+        check("odd Dock values stay in range", RealDockValues { $0 == "tilesize" ? 5000 : $0 == "orientation" ? "top" : nil }.size == 128
+              && RealDockValues { $0 == "orientation" ? "top" : nil }.edge == .bottom)
+
+        dock.draft.size = 64
+        dock.draft.autohide = true
+        check("only what changed is written", Set(dock.draft.changes(from: dock.current).keys) == ["tilesize", "autohide"])
+        dock.apply()
+        domain.sync()
+        check("apply writes the new values and restarts once", (domain.read("tilesize") as? Int) == 64 && (domain.read("autohide") as? Bool) == true && restarts == 1)
+        check("a copy of the old Dock was kept first", FileManager.default.fileExists(atPath: backup.path))
+        check("nothing to apply restarts nothing", { dock.apply(); return restarts == 1 }())
+
+        dock.addSpacer(small: true)
+        check("a small space is added", dock.spacers == 2 && restarts == 2)
+        dock.draft.edge = .right
+        dock.apply()
+        check("the copy is made only once, before the first change", {
+            let old = (try? Data(contentsOf: backup)).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] }
+            return (old?["tilesize"] as? Int) == 40 && (old?["orientation"] as? String) == "left"
+        }())
+
+        dock.restoreOriginal()
+        domain.sync()
+        check("back to the old Dock: settings as they were", (domain.read("tilesize") as? Int) == 40 && (domain.read("orientation") as? String) == "left"
+              && (domain.read("autohide") as? Bool) == false && dock.current.size == 40)
+        check("back to the old Dock: only the new spaces go, apps stay", dock.spacers == 1 && domain.appsInDock == ["/System/Applications/Calendar.app"])
+        check("a key that was not there before is removed again", { dock.draft.minimizeIntoApp = true; dock.apply(); dock.restoreOriginal(); domain.sync()
+            return domain.read("minimize-to-application") == nil }())
+        dock.removeSpacers()
+        check("all spaces can be removed", dock.spacers == 0 && domain.appsInDock.count == 1)
+
+        let none = RealDock(domain: domain, backupFile: folder.appendingPathComponent("none.plist")) {}
+        none.restoreOriginal()
+        check("without a copy nothing is changed, and it says so", none.message != nil && (domain.read("tilesize") as? Int) == 40)
+    }
+
+    private static func search() {
+        let apps = ["/Applications/Safari.app", "/Applications/Photo Booth.app", "/Applications/Final Cut Pro.app", "/Applications/Messages.app", "/Applications/Mail.app"].map { path -> AppIndex.App in
+            let name = (path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
+            return AppIndex.App(name: name, path: path, lower: name.lowercased(), initials: String(name.split(separator: " ").compactMap(\.first)).lowercased())
+        }
+        func titles(_ text: String, recent: [String] = []) -> [String] {
+            Search.results(for: text, apps: apps, actions: [], recent: recent, dutch: false).map(\.title)
+        }
+        check("the start of a name comes first", titles("ma").first == "Mail")
+        check("the start of a word is found", titles("booth") == ["Photo Booth"])
+        check("first letters are found", titles("fcp") == ["Final Cut Pro"])
+        check("apps you opened lately come first", titles("m", recent: ["/Applications/Messages.app"]).first == "Messages")
+        check("a sum shows its answer first", titles("2+2").first == "= 4")
+        check("nothing matches nothing", titles("zzzz").isEmpty)
+        check("every shortcut is different", Set(HotKeyChoice.allCases.map(\.modifiers)).count == HotKeyChoice.allCases.count)
+        check("the apps on this Mac are found", AppIndex.read().contains { $0.name == "Finder" })
+    }
+}

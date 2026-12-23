@@ -1,0 +1,14 @@
+# Made by macOS and by building the app
+.DS_Store
+.build/
+dist/
+*.app/
+*.app
+build.noindex/
+# Notes for Claude and the owner: stay on this Mac
+CLAUDE.md
+PLAN.md
+docs/PLAN-*.md
+docs/RELEASE-*.md
+docs/TESTPANEL-*.md
+docs/icoon-voorstellen/
