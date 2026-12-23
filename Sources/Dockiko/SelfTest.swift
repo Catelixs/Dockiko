@@ -47,6 +47,7 @@ enum SelfTest {
         check("translations keep their %@ places", formats.isEmpty)
         Translations.use("nl")
         check("Dutch is used when chosen", L("Apply") == "Toepassen")
+        check("the Space theme and the space bar have their own Dutch word", UITheme.space.title == "Ruimte" && HotKeyChoice.optionSpace.title == "⌥ Spatie")
         Translations.use("en")
         check("English is used when chosen", L("Apply") == "Apply")
     }
@@ -190,6 +191,10 @@ enum SelfTest {
         check("apps you opened lately come first", titles("m", recent: ["/Applications/Messages.app"]).first == "Messages")
         check("a sum shows its answer first", titles("2+2").first == "= 4")
         check("nothing matches nothing", titles("zzzz").isEmpty)
+        let many = (0..<50).map { DockTile(id: "\($0)", name: "App") }
+        check("My Dock makes its icons smaller when there are many apps", MyDock.fitted(tiles: many, size: 48, room: 1400) < 48
+              && MyDock.barLength(tiles: many, size: MyDock.fitted(tiles: many, size: 48, room: 1400)) <= 1400
+              && MyDock.fitted(tiles: Array(many.prefix(5)), size: 48, room: 1400) == 48)
         check("every shortcut is different", Set(HotKeyChoice.allCases.map(\.modifiers)).count == HotKeyChoice.allCases.count)
         check("the apps on this Mac are found", AppIndex.read().contains { $0.name == "Finder" })
     }

@@ -183,8 +183,11 @@ final class RealDock: ObservableObject {
 
     /// Writes what changed and restarts the Dock once.
     func apply() {
-        guard hasChanges, !isBusy, keepOriginal() else { return }
+        guard hasChanges, !isBusy else { return }
         let changes = draft.changes(from: current)
+        // A slider moved by less than one step: the Dock would restart for nothing.
+        guard !changes.isEmpty else { draft = current; return }
+        guard keepOriginal() else { return }
         for (key, value) in changes { domain.write(key, value) }
         finish()
     }

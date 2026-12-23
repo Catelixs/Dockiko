@@ -132,7 +132,7 @@ struct DockTile: Identifiable, Equatable {
     var lineBefore = false
 }
 
-/// The average colour of the wallpaper, for the Wallpaper theme. Also works with Velieko: macOS knows its picture.
+/// The colours of the wallpaper, for the Wallpaper and Match themes. With Velieko: of the video it shows.
 final class WallpaperColour: ObservableObject {
     static let shared = WallpaperColour()
     @Published private(set) var palette = WallpaperPalette()
@@ -143,30 +143,52 @@ final class WallpaperColour: ObservableObject {
     func start() {
         guard observers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
-        observers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() })
-        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() })
+        observers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshIfNeeded() })
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshIfNeeded() })
         // The wallpaper can change without telling: look now and then, which costs almost nothing when it stayed the same.
-        observers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() })
+        observers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refreshIfNeeded() })
         refresh()
     }
 
+    /// Only when a theme uses the wallpaper and something shows it.
+    private func refreshIfNeeded() {
+        let s = AppSettings.shared.values
+        guard [.wallpaper, .match].contains(s.myDock.theme), s.myDock.isOn || s.search.isOn else { return }
+        refresh()
+    }
+
+    private var isRefreshing = false
+    private var waiting: [() -> Void] = []
+
     /// Looks where the wallpaper comes from (Velieko or macOS) and measures it again when that changed.
-    func refresh(force: Bool = false, then: (() -> Void)? = nil) {
+    /// One at a time: who asks meanwhile gets the answer of the one that is busy. Call on the main thread.
+    func refresh(then: (() -> Void)? = nil) {
+        if let then { waiting.append(then) }
+        guard !isRefreshing else { return }
+        guard let screen = NSScreen.screens.first else { return answer() }
+        isRefreshing = true
+        // What needs the screen is asked here, on the main thread; measuring happens elsewhere.
+        let screenKey = screen.key, desktop = NSWorkspace.shared.desktopImageURL(for: screen), last = lastKey
         DispatchQueue.global(qos: .utility).async {
-            guard let source = WallpaperSource.now() else { DispatchQueue.main.async { then?() }; return }
-            let key = source.key
-            let same = DispatchQueue.main.sync { key == self.lastKey }
-            if same && !force { DispatchQueue.main.async { then?() }; return }
-            let found = source.palette()
+            let source = WallpaperSource.now(screen: screenKey, desktop: desktop)
+            let key = source?.key
+            let found = key != nil && key != last ? source?.palette() : nil
             DispatchQueue.main.async {
-                self.lastKey = key
+                self.isRefreshing = false
+                if found != nil { self.lastKey = key }
                 if let found, found != self.palette {
                     self.palette = found
                     MyDock.shared.followWallpaper(found)
                 }
-                then?()
+                self.answer()
             }
         }
+    }
+
+    private func answer() {
+        let all = waiting
+        waiting = []
+        all.forEach { $0() }
     }
 }
 
@@ -259,6 +281,8 @@ final class MyDock: ObservableObject {
     static let shared = MyDock()
 
     @Published private(set) var tiles: [DockTile] = []
+    /// The size of the icons: the chosen one, or smaller when there are more apps than fit on the screen.
+    @Published private(set) var size = 48.0
     @Published var hovered: String?
     @Published var bouncing: String?
     private var panel: DockPanel?
@@ -364,10 +388,19 @@ final class MyDock: ObservableObject {
         return Double(tiles.count) * (size + gap) + Double(tiles.filter(\.lineBefore).count) * (gap + 2) + size * 0.5
     }
 
+    /// The chosen size, or smaller so the whole bar (and a magnified icon) fits.
+    static func fitted(tiles: [DockTile], size: Double, room: Double) -> Double {
+        let needed = barLength(tiles: tiles, size: size) + size * 1.4
+        guard needed > room, needed > 0 else { return size }
+        return max(14, (size * room / needed).rounded(.down))
+    }
+
     /// At the middle of the edge, above (or next to) the real Dock when that one is visible.
     func place() {
         guard let panel, let screen = NSScreen.screens.first else { return }
-        let o = options, size = o.iconSize, visible = screen.visibleFrame
+        let o = options, visible = screen.visibleFrame
+        let size = Self.fitted(tiles: tiles, size: o.iconSize, room: (o.edge == .bottom ? visible.width : visible.height) - 40)
+        if size != self.size { self.size = size }
         // Room for the magnified icons and their name; that part is see-through and clicks go through it.
         let along = min(Self.barLength(tiles: tiles, size: size) + size * 1.4 + 60, (o.edge == .bottom ? visible.width : visible.height))
         let across = size * 1.75 + 46
@@ -465,7 +498,7 @@ struct DockBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let o = settings.values.myDock, size = o.iconSize, pad = size * 0.16
+        let o = settings.values.myDock, size = dock.size, pad = size * 0.16
         let vertical = o.edge != .bottom
         let dark = DockBackground.isDark(o.theme)
         let alignment: Alignment = o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing

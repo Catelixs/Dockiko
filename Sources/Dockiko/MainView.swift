@@ -364,7 +364,11 @@ struct MyDockPage: View {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(hex: 0x8A8FA8).opacity(0.35))
                                 HStack(spacing: 5) {
-                                    ForEach(0..<4, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.9)).frame(width: 14, height: 14) }
+                                    // On a light theme the white blocks need an edge, or they disappear.
+                                    ForEach(0..<4, id: \.self) { _ in
+                                        RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.9)).frame(width: 14, height: 14)
+                                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(DockBackground.isDark(theme) ? 0 : 0.22), lineWidth: 1))
+                                    }
                                 }
                                 .padding(.horizontal, 9).padding(.vertical, 7)
                                 .background(DockBackground(theme: theme, corner: 10))

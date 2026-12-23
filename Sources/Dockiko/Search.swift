@@ -11,10 +11,10 @@ enum HotKeyChoice: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .optionSpace: return "⌥ Space".replacingOccurrences(of: "Space", with: L("Space"))
-        case .controlOptionSpace: return "⌃⌥ Space".replacingOccurrences(of: "Space", with: L("Space"))
-        case .shiftCommandSpace: return "⇧⌘ Space".replacingOccurrences(of: "Space", with: L("Space"))
-        case .commandSpace: return "⌘ Space".replacingOccurrences(of: "Space", with: L("Space"))
+        case .optionSpace: return "⌥ Space".replacingOccurrences(of: "Space", with: L("Space bar"))
+        case .controlOptionSpace: return "⌃⌥ Space".replacingOccurrences(of: "Space", with: L("Space bar"))
+        case .shiftCommandSpace: return "⇧⌘ Space".replacingOccurrences(of: "Space", with: L("Space bar"))
+        case .commandSpace: return "⌘ Space".replacingOccurrences(of: "Space", with: L("Space bar"))
         }
     }
     var modifiers: UInt32 {
@@ -232,8 +232,7 @@ enum AppIndex {
     static func read() -> [App] {
         let files = FileManager.default
         let places = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities",
-                      files.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path,
-                      "/System/Library/CoreServices/Finder.app/.."]
+                      files.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
         var seen = Set<String>(), list: [App] = []
         func add(_ path: String) {
             let path = (path as NSString).standardizingPath
@@ -314,6 +313,8 @@ final class Search: ObservableObject {
     func toggle() { isVisible ? hide() : show() }
 
     func show() {
+        // Already open (from the menu, say): only bring it forward, or the keys would be caught twice.
+        if isVisible, let panel { panel.makeKeyAndOrderFront(nil); return }
         AppIndex.refreshIfOld()
         if panel == nil {
             let panel = SearchPanel()
@@ -398,7 +399,8 @@ final class Search: ObservableObject {
         // Apps, sums and actions at once; files a moment later, when typing pauses.
         fileResults = fileResults.filter { $0.title.localizedCaseInsensitiveContains(text) }
         combine(text)
-        guard settings.values.search.searchesFiles, text.count >= 2, !Calculator.looksLikeSum(text) else { fileQuery?.stop(); return }
+        // Also for something like "2024-12": it looks like a sum, but can be the name of a file.
+        guard settings.values.search.searchesFiles, text.count >= 2 else { fileQuery?.stop(); return }
         let item = DispatchWorkItem { [weak self] in self?.findFiles(text) }
         pending = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: item)

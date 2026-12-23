@@ -197,13 +197,12 @@ enum WallpaperSource: Equatable {
     case picture(URL), video(URL, Double, Double), colours([String])
 
     /// Where the wallpaper of the main screen comes from now: Velieko when it shows one, otherwise macOS.
-    static func now() -> WallpaperSource? {
-        guard let screen = NSScreen.screens.first else { return nil }
+    static func now(screen: String, desktop: URL?) -> WallpaperSource? {
         if let app = Velieko.app, let velieko = Velieko.read(),
-           let source = velieko.source(for: screen.key, resources: app.bundleURL?.appendingPathComponent("Contents/Resources") ?? URL(fileURLWithPath: "/")) {
+           let source = velieko.source(for: screen, resources: app.bundleURL?.appendingPathComponent("Contents/Resources") ?? URL(fileURLWithPath: "/")) {
             return source
         }
-        return NSWorkspace.shared.desktopImageURL(for: screen).map { .picture($0) }
+        return desktop.map { .picture($0) }
     }
 
     /// Measures it; a video at a few moments. Takes a moment, so not on the main thread.

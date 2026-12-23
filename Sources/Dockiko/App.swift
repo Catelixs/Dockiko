@@ -89,14 +89,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         // Not when the Mac starts it at login, or Nuviko after an update.
         let isLogin = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
-        if !CommandLine.arguments.contains("--background") && !isLogin || settings.isFirstStart || !settings.values.showsMenuIcon {
+        // Opened by a person: the window. Without an icon in the menu bar that is the only way in, but at login or after
+        // an update (Nuviko) it starts quietly, as the other apps of the family do.
+        let quiet = CommandLine.arguments.contains("--background") || isLogin
+        if !quiet || settings.isFirstStart && !CommandLine.arguments.contains("--background") {
             openWindow()
         }
-        // For screenshots and tests: open on one page, or with the search bar.
+        #if DEBUG
+        // For screenshots and tests: open on one page, or with the search bar. Not in a release.
         if let index = CommandLine.arguments.firstIndex(of: "--tab"), index + 1 < CommandLine.arguments.count, let tab = AppTab(rawValue: CommandLine.arguments[index + 1]) {
             openWindow(tab: tab)
         }
         if CommandLine.arguments.contains("--search") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Search.shared.show() } }
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
     }
 
