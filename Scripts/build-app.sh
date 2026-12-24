@@ -49,13 +49,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 xattr -cr "$APP"
-# With an Apple Developer account: SIGN_IDENTITY="Developer ID Application: …". Without one: ad hoc.
+# With an Apple Developer account: SIGN_IDENTITY="Developer ID Application: …". Without one: the family certificate.
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
 else
-  codesign --force --sign - "$APP"
+  # The one certificate of the Catelixs family in this Mac's keychain, so macOS remembers permissions across updates.
+  OWN="$(security find-identity -p codesigning 2>/dev/null | awk '/"Catelixs Self-Signed"/ { print $2; exit }' || true)"
+  if [ -z "$OWN" ]; then echo "Note: no \"Catelixs Self-Signed\" certificate, so ad hoc signed." >&2; fi
+  codesign --force --sign "${OWN:--}" "$APP"
 fi
 codesign --verify --strict "$APP"
+if grep -rqaF "$HOME" "$APP"; then
+  echo "Stopped: the app contains the path of your home folder." >&2
+  exit 1
+fi
 # ".noindex" keeps this build out of Spotlight, so searching finds only the app in Applications.
 OUT="$ROOT/build.noindex"; mkdir -p "$OUT"
 rm -rf "$OUT/Dockiko.app"

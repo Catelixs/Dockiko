@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 
 /// `Dockiko --self-test`: checks the parts that must never go wrong. Works in a temporary folder and a test domain,
@@ -23,8 +24,23 @@ enum SelfTest {
         search()
         match()
         dockFile()
+        updates()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
+    }
+
+    /// Only a real release of Dockiko itself is taken as an update.
+    private static func updates() {
+        func answer(_ address: String, tag: String = "v0.2.0", size: Int = 3_000_000) -> Data {
+            try! JSONSerialization.data(withJSONObject: ["tag_name": tag, "assets": [["name": "Dockiko.dmg", "browser_download_url": address, "size": size, "digest": "sha256:" + String(repeating: "a", count: 64)]]])
+        }
+        let ours = "https://github.com/catelixs/Dockiko/releases/download/v0.2.0/Dockiko.dmg"
+        check("a release of Dockiko is an update", Updater.release(from: answer(ours))?.version == "0.2.0")
+        check("a file from another website is not", Updater.release(from: answer("https://example.com/Dockiko.dmg")) == nil)
+        check("a file from another project on GitHub is not", Updater.release(from: answer("https://github.com/someone/Dockiko/releases/download/v0.2.0/Dockiko.dmg")) == nil)
+        check("a way around with .. is not", Updater.release(from: answer("https://github.com/catelixs/Dockiko/releases/download/../../../someone/x/Dockiko.dmg")) == nil)
+        check("a huge file is not", Updater.release(from: answer(ours, size: 2_000_000_000)) == nil)
+        check("an odd version name is not", Updater.release(from: answer(ours, tag: "v1.0; rm")) == nil)
     }
 
     /// Every text in the code has a Dutch entry, and no entry is empty.
@@ -270,3 +286,4 @@ enum SelfTest {
         check("the apps on this Mac are found", AppIndex.read().contains { $0.name == "Finder" })
     }
 }
+#endif

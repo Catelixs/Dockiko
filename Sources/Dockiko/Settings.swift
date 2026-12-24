@@ -10,15 +10,29 @@ enum AppInfo {
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0" }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1" }
     /// Tests work in their own folder and never touch the real Dock or the real settings.
-    static var isTest: Bool { ProcessInfo.processInfo.environment["DOCKIKO_HOME"] != nil || CommandLine.arguments.contains("--self-test") }
+    /// Only in a debug build: the version people download never listens to it.
+    static var testHome: String? {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["DOCKIKO_HOME"]
+        #else
+        return nil
+        #endif
+    }
+    static var isTest: Bool {
+        #if DEBUG
+        return testHome != nil || CommandLine.arguments.contains("--self-test")
+        #else
+        return false
+        #endif
+    }
 
     /// Settings live here; Nuviko can clean this folder up when someone removes Dockiko.
     static var home: URL {
-        if let own = ProcessInfo.processInfo.environment["DOCKIKO_HOME"] { return URL(fileURLWithPath: own, isDirectory: true) }
+        if let own = testHome { return URL(fileURLWithPath: own, isDirectory: true) }
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Dockiko", isDirectory: true)
     }
     static var cache: URL {
-        if let own = ProcessInfo.processInfo.environment["DOCKIKO_HOME"] { return URL(fileURLWithPath: own).appendingPathComponent("Cache", isDirectory: true) }
+        if let own = testHome { return URL(fileURLWithPath: own).appendingPathComponent("Cache", isDirectory: true) }
         return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Dockiko", isDirectory: true)
     }
 

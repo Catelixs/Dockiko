@@ -59,13 +59,17 @@ No account, no ads, no tracking, nothing is counted. Dockiko needs no internet. 
 
 Settings are in `~/Library/Application Support/Dockiko`, with the copy of your original Dock settings (`Original Dock.plist`).
 
+## Support
+
+Dockiko is free and stays free. Like it? You can [buy us a coffee on Ko-fi](https://ko-fi.com/catelixs). Nothing in the app is counted or kept for it.
+
 ## Build
 
 Needs macOS 13 or newer and the Command Line Tools (`xcode-select --install`); Xcode is not required.
 
 ```sh
 Scripts/test.sh             # builds and runs the self-test (never touches your real Dock)
-Scripts/build-app.sh        # makes build.noindex/Dockiko.app, signed ad hoc
+Scripts/build-app.sh        # makes build.noindex/Dockiko.app, signed with the family certificate (ad hoc without it)
 Scripts/make-dmg.sh         # makes dist/Dockiko.dmg and its .sha256
 ```
 

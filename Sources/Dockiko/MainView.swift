@@ -260,6 +260,7 @@ struct HomePage: View {
             }
             .font(.callout).foregroundColor(.secondary)
         }
+        CoffeeNote(dutch: settings.isDutch).frame(maxWidth: .infinity)
     }
 
     private func part(_ tab: AppTab, _ title: String, _ text: String, _ status: String) -> some View {
@@ -790,6 +791,7 @@ struct SettingsPage: View {
             HStack {
                 Button(L("Report a problem…")) { NSWorkspace.shared.open(ProblemReport.url) }
                 Button(L("More apps…")) { NuvikoFamily.show(dutch: settings.isDutch) }
+                CoffeeButton(dutch: settings.isDutch)
                 Button(L("Show settings folder")) {
                     try? FileManager.default.createDirectory(at: AppInfo.home, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(AppInfo.home)

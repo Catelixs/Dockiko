@@ -76,11 +76,20 @@ enum Updater {
         }.resume()
     }
 
+    /// Dockiko is a few megabytes: anything much larger is not an update of Dockiko.
+    private static let largest = 200 << 20
+
+    /// Only a file from a release of Dockiko itself, on GitHub.
+    static func isOurs(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == "github.com" && url.user == nil && url.port == nil && !url.path.contains("..") && url.path.lowercased().hasPrefix("/\(repository)/releases/download/".lowercased())
+    }
+
     static func release(from answer: Data) -> Release? {
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], let tag = json["tag_name"] as? String,
               let file = (json["assets"] as? [[String: Any]])?.first(where: { $0["name"] as? String == "Dockiko.dmg" }),
-              let url = (file["browser_download_url"] as? String).flatMap(URL.init), url.scheme == "https" || latest.scheme == "http",
-              let digest = file["digest"] as? String, digest.hasPrefix("sha256:") else { return nil }
+              let url = (file["browser_download_url"] as? String).flatMap(URL.init), isOurs(url) || latest.scheme == "http", file["size"] as? Int ?? 0 <= largest,
+              let digest = file["digest"] as? String, digest.hasPrefix("sha256:"),
+              tag.range(of: "^[vV]?[0-9]{1,4}(\\.[0-9]{1,4}){0,3}\\z", options: .regularExpression) != nil else { return nil }
         return Release(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")), download: url, digest: String(digest.dropFirst(7)))
     }
 
@@ -107,6 +116,7 @@ enum Updater {
         let (download, response) = try await URLSession.shared.download(from: release.download)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem(text: "download") }
         try files.moveItem(at: download, to: image)
+        guard let size = try image.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largest else { throw Problem(text: "size") }
         let hash = SHA256.hash(data: try Data(contentsOf: image, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined()
         guard hash == release.digest.lowercased() else { throw Problem(text: "digest") }
 
@@ -117,6 +127,8 @@ enum Updater {
         let near = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         defer { try? files.removeItem(at: near) }
         let new = near.appendingPathComponent("Dockiko.app")
+        // A link on the disk image could point anywhere on the Mac.
+        guard try disk.appendingPathComponent("Dockiko.app").resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw Problem(text: "link") }
         try run("/usr/bin/ditto", [disk.appendingPathComponent("Dockiko.app").path, new.path])
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", new.path])
         let info = NSDictionary(contentsOf: new.appendingPathComponent("Contents/Info.plist"))
