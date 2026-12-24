@@ -107,6 +107,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 if !text.hasPrefix("--") { Search.shared.query = text }
             }
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--play"), index + 1 < CommandLine.arguments.count,
+           let effect = OpenEffect(rawValue: CommandLine.arguments[index + 1]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if let first = MyDock.shared.tiles.first(where: { $0.path != nil }) { MyDock.shared.play(effect, on: first.id) }
+            }
+        }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }

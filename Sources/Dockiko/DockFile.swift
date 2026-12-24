@@ -16,13 +16,13 @@ struct DockFile: Codable {
     var edge: DockEdge
     var iconSize: Double
     var magnifies: Bool
-    var bounces: Bool
+    var openEffect: OpenEffect
     var showsRunning: Bool
     var match: MatchedLook?
 
     init(_ my: MyDockSettings) {
-        (entries, theme, edge, iconSize, magnifies, bounces, showsRunning, match) =
-            (my.entries, my.theme, my.edge, my.iconSize, my.magnifies, my.bounces, my.showsRunning, my.match)
+        (entries, theme, edge, iconSize, magnifies, openEffect, showsRunning, match) =
+            (my.entries, my.theme, my.edge, my.iconSize, my.magnifies, my.openEffect, my.showsRunning, my.match)
     }
 
     init(from decoder: Decoder) throws {
@@ -35,7 +35,7 @@ struct DockFile: Codable {
         edge = c.value(.edge, d.edge)
         iconSize = c.value(.iconSize, d.iconSize)
         magnifies = c.value(.magnifies, d.magnifies)
-        bounces = c.value(.bounces, d.bounces)
+        openEffect = c.value(.openEffect, d.openEffect)
         showsRunning = c.value(.showsRunning, d.showsRunning)
         match = c.value(.match, nil as MatchedLook?)
     }
@@ -68,7 +68,7 @@ struct DockFile: Codable {
         my.edge = edge
         my.iconSize = iconSize.isFinite ? min(max(iconSize, MyDockSettings.sizes.lowerBound), MyDockSettings.sizes.upperBound) : my.iconSize
         my.magnifies = magnifies
-        my.bounces = bounces
+        my.openEffect = openEffect
         my.showsRunning = showsRunning
         my.match = match
         if my.theme == .match && my.match == nil { my.theme = .glass }

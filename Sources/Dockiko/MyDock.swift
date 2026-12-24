@@ -19,6 +19,32 @@ enum DockTheme: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// What an icon in My Dock does when you open its app.
+enum OpenEffect: String, Codable, CaseIterable, Identifiable {
+    case bounce, hop, pop, wiggle, glow, none
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .bounce: return L("Bounce")
+        case .hop: return L("One big jump")
+        case .pop: return L("Pop")
+        case .wiggle: return L("Wiggle")
+        case .glow: return L("Glow")
+        case .none: return L("Nothing")
+        }
+    }
+    /// Glow does not move, so it stays when the Mac is set to reduce motion.
+    var moves: Bool { self != .glow && self != .none }
+}
+
+/// How one icon moves right now: up from the edge, bigger, turned, or with a light around it.
+struct TileMotion: Equatable {
+    var lift = 0.0
+    var scale = 1.0
+    var angle = 0.0
+    var glow = 0.0
+}
+
 /// One place in My Dock: an app, or a folder with apps.
 struct DockEntry: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -52,7 +78,7 @@ struct MyDockSettings: Codable, Equatable {
     var theme = DockTheme.sun
     var iconSize = 48.0
     var magnifies = true
-    var bounces = true
+    var openEffect = OpenEffect.bounce
     var showsRunning = true
     var entries: [DockEntry] = []
     /// The apps of the real Dock were taken over once.
@@ -79,7 +105,7 @@ struct MyDockSettings: Codable, Equatable {
         iconSize = min(max(c.value(.iconSize, d.iconSize), Self.sizes.lowerBound), Self.sizes.upperBound)
         if !iconSize.isFinite { iconSize = d.iconSize }
         magnifies = c.value(.magnifies, d.magnifies)
-        bounces = c.value(.bounces, d.bounces)
+        openEffect = c.value(.openEffect, d.openEffect)
         showsRunning = c.value(.showsRunning, d.showsRunning)
         entries = Array(c.value(.entries, d.entries).prefix(200))
         isFilled = c.value(.isFilled, d.isFilled)
@@ -287,7 +313,10 @@ final class MyDock: ObservableObject {
     /// The size of the icons: the chosen one, or smaller when there are more apps than fit on the screen.
     @Published private(set) var size = 48.0
     @Published var hovered: String?
-    @Published var bouncing: String?
+    /// The icon that plays its open effect, and how it stands right now.
+    @Published var moving: String?
+    @Published var motion = TileMotion()
+    private var motionTurn = 0
     private var panel: DockPanel?
     private var subscriptions = Set<AnyCancellable>()
     private var observers: [Any] = []
@@ -465,15 +494,49 @@ final class MyDock: ObservableObject {
             return
         }
         guard let path = tile.path else { return }
-        if options.bounces, !tile.isRunning, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { bounce(tile.id) }
+        if !tile.isRunning { play(options.openEffect, on: tile.id) }
         Apps.open(path)
     }
 
-    private func bounce(_ id: String) {
-        withAnimation(.easeOut(duration: 0.16)) { bouncing = id }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            withAnimation(.interpolatingSpring(stiffness: 260, damping: 9)) { self.bouncing = nil }
+    /// Plays an open effect on one icon, step by step. A new one stops the one before.
+    func play(_ effect: OpenEffect, on id: String) {
+        if effect.moves && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
+        let steps: [(TileMotion, Animation, Double)]
+        let rest = TileMotion()
+        switch effect {
+        case .none: return
+        case .bounce:
+            steps = [(TileMotion(lift: 0.45), .easeOut(duration: 0.18), 0.18), (rest, .easeIn(duration: 0.18), 0.18),
+                     (TileMotion(lift: 0.28), .easeOut(duration: 0.15), 0.15), (rest, .easeIn(duration: 0.15), 0.15),
+                     (TileMotion(lift: 0.12), .easeOut(duration: 0.1), 0.1), (rest, .easeIn(duration: 0.1), 0.1)]
+        case .hop:
+            steps = [(TileMotion(lift: 0.9), .easeOut(duration: 0.24), 0.24), (rest, .interpolatingSpring(stiffness: 220, damping: 10), 0.6)]
+        case .pop:
+            steps = [(TileMotion(scale: 1.4), .easeOut(duration: 0.14), 0.14), (rest, .interpolatingSpring(stiffness: 280, damping: 8), 0.6)]
+        case .wiggle:
+            steps = [-12.0, 12, -9, 9, -5, 5, 0].map { (TileMotion(angle: $0), .easeInOut(duration: 0.07), 0.07) }
+        case .glow:
+            steps = [(TileMotion(glow: 1), .easeOut(duration: 0.25), 0.25), (TileMotion(glow: 0.25), .easeIn(duration: 0.35), 0.35),
+                     (TileMotion(glow: 1), .easeOut(duration: 0.25), 0.25), (rest, .easeIn(duration: 0.5), 0.5)]
         }
+        motionTurn += 1
+        let turn = motionTurn
+        motion = rest
+        moving = id
+        func step(_ index: Int) {
+            guard turn == motionTurn else { return }
+            guard index < steps.count else { moving = nil; return }
+            let (target, animation, duration) = steps[index]
+            withAnimation(animation) { motion = target }
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { step(index + 1) }
+        }
+        step(0)
+    }
+
+    /// Shows the chosen open effect on the first app of My Dock.
+    func showOpenEffect() {
+        guard let first = tiles.first(where: { $0.path != nil }) else { return }
+        play(options.openEffect, on: first.id)
     }
 
     /// The apps of a folder as a menu, at the mouse.
@@ -595,10 +658,15 @@ struct TileView: View {
 
     var body: some View {
         let side = size * scale, hovered = dock.hovered == tile.id
-        let lift = dock.bouncing == tile.id ? size * 0.45 : 0
+        let motion = dock.moving == tile.id ? dock.motion : TileMotion()
+        let lift = size * motion.lift
         let offset: CGSize = edge == .bottom ? CGSize(width: 0, height: -lift) : CGSize(width: edge == .left ? lift : -lift, height: 0)
         icon(side)
             .frame(width: side, height: side)
+            .shadow(color: Color(hex: 0xFFD36A).opacity(motion.glow), radius: size * 0.2 * motion.glow)
+            .shadow(color: Color(hex: 0xFF9A3D).opacity(motion.glow * 0.8), radius: size * 0.45 * motion.glow)
+            .scaleEffect(motion.scale, anchor: edge == .bottom ? .bottom : edge == .left ? .leading : .trailing)
+            .rotationEffect(.degrees(motion.angle))
             .offset(offset)
             .overlay(alignment: edge == .bottom ? .bottom : edge == .left ? .leading : .trailing) {
                 if tile.isRunning {
