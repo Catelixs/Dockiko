@@ -256,7 +256,7 @@ struct HomePage: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label(L("Dockiko only uses the settings macOS itself has for the Dock. It never asks you to turn off any security."), systemImage: "lock.shield")
                 Label(L("Other app icons are Ikooniko's work: Dockiko shows the icons your apps have."), systemImage: "app.gift")
-                Label(L("Dockiko needs no internet and counts nothing."), systemImage: "wifi.slash")
+                Label(L("Dockiko works without internet and counts nothing. Only the daily update check asks GitHub for the newest version; you can turn it off in Settings."), systemImage: "wifi.slash")
             }
             .font(.callout).foregroundColor(.secondary)
         }

@@ -55,7 +55,7 @@ Dockiko is part of a family of small, free apps for your Mac. They share one sty
 
 ## Privacy
 
-No account, no ads, no tracking, nothing is counted. Dockiko needs no internet. Files are found with the index macOS already keeps, on your Mac; the apps you opened from the search bar are remembered only on your Mac, and **Forget** clears them. Once a day Dockiko asks GitHub for a new version; you can turn that off, and it only installs one when you click **Install**.
+No account, no ads, no tracking, nothing is counted. Dockiko works without internet. Files are found with the index macOS already keeps, on your Mac; the apps you opened from the search bar are remembered only on your Mac, and **Forget** clears them. Once a day Dockiko asks GitHub for a new version; you can turn that off, and it only installs one when you click **Install**.
 
 Settings are in `~/Library/Application Support/Dockiko`, with the copy of your original Dock settings (`Original Dock.plist`).
 

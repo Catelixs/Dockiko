@@ -131,7 +131,7 @@ enum Translations {
         "Dockiko keeps a copy of your Dock before its first change.": "Dockiko bewaart een kopie van je Dock vóór de eerste wijziging.",
         "Dockiko kept a copy of your Dock from before its first change. One click puts it back.": "Dockiko heeft een kopie van je Dock van vóór de eerste wijziging. Met één klik zet je die terug.",
         "Dockiko makes the Dock and searching on your Mac your own: set up the real Dock easily, put a Dock of your own on the screen, and find anything with one shortcut.": "Dockiko maakt de Dock en het zoeken op je Mac van jezelf: stel de echte Dock makkelijk in, zet een eigen Dock op het scherm, en vind alles met één sneltoets.",
-        "Dockiko needs no internet and counts nothing.": "Dockiko heeft geen internet nodig en telt niets.",
+        "Dockiko works without internet and counts nothing. Only the daily update check asks GitHub for the newest version; you can turn it off in Settings.": "Dockiko werkt zonder internet en telt niets. Alleen de dagelijkse updatecheck vraagt GitHub naar de nieuwste versie; die kun je uitzetten bij Instellingen.",
         "Dockiko only uses the settings macOS itself has for the Dock. It never asks you to turn off any security.": "Dockiko gebruikt alleen de instellingen die macOS zelf voor de Dock heeft. Je hoeft nooit beveiliging uit te zetten.",
         "Done": "Klaar",
         "Downloading the new version…": "Nieuwe versie downloaden…",
