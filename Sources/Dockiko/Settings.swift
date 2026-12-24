@@ -74,6 +74,9 @@ struct Preferences: Codable, Equatable {
     var checksForUpdates = true
     var myDock = MyDockSettings()
     var search = SearchSettings()
+    /// Saved versions of My Dock to switch between, and the one in use.
+    var profiles: [DockProfile] = []
+    var activeProfile: UUID?
 
     init() {}
 
@@ -89,6 +92,9 @@ struct Preferences: Codable, Equatable {
         checksForUpdates = c.value(.checksForUpdates, d.checksForUpdates)
         myDock = c.value(.myDock, d.myDock)
         search = c.value(.search, d.search)
+        profiles = Array(c.value(.profiles, d.profiles).prefix(Profiles.max))
+        activeProfile = c.value(.activeProfile, d.activeProfile)
+        if let active = activeProfile, !profiles.contains(where: { $0.id == active }) { activeProfile = nil }
     }
 }
 

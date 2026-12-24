@@ -46,6 +46,8 @@ final class ViewState: ObservableObject {
     static let shared = ViewState()
     @Published var tab = AppTab.home
     @Published var message: String?
+    /// Only for screenshots in a debug build: a card to scroll to.
+    @Published var scrollTo: String?
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
@@ -117,6 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         if CommandLine.arguments.contains("--save-settings") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { AppSettings.shared.saveNow() } }
         if CommandLine.arguments.contains("--reveal") { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MyDock.shared.setTucked(false) } }
+        if let index = CommandLine.arguments.firstIndex(of: "--scroll"), index + 1 < CommandLine.arguments.count {
+            let target = CommandLine.arguments[index + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { ViewState.shared.scrollTo = target }
+        }
+        if CommandLine.arguments.contains("--draft") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { RealDock.shared.draft.size += 4 } }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
@@ -238,6 +245,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if s.search.isOn { add(menu, L("Search…") + "   " + s.search.hotKey.title, #selector(openSearch)) }
         menu.addItem(.separator())
         add(menu, L("My Dock"), #selector(toggleMyDock)).state = s.myDock.isOn ? .on : .off
+        for profile in s.profiles {
+            let item = add(menu, "   " + profile.name, #selector(useProfile(_:)))
+            item.representedObject = profile.id
+            item.state = profile.id == s.activeProfile ? .on : .off
+        }
         add(menu, L("Settings of the real Dock…"), #selector(openRealDock))
         if RealDock.shared.backupDate != nil { add(menu, L("Back to my old Dock…"), #selector(askRestore)) }
         if let release = Updates.shared.available { add(menu, L("Version %@ is available", release.version) + "…", #selector(openSettings)) }
@@ -255,6 +267,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     @objc private func openSearch() { Search.shared.show() }
+    @objc private func useProfile(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID else { return }
+        settings.change { Profiles.use(id, in: &$0) }
+    }
     @objc private func openRealDock() { openWindow(tab: .realDock) }
 
     @objc private func toggleMyDock() {

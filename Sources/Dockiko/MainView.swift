@@ -14,7 +14,7 @@ struct MainView: View {
         VStack(spacing: 0) {
             topBar
             Divider().opacity(0.5)
-            ScrollView {
+            ScrollViewReader { reader in ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let message = state.message { Banner(text: message) { state.message = nil } }
                     switch state.tab {
@@ -29,6 +29,9 @@ struct MainView: View {
                 .frame(maxWidth: 980)
                 .frame(maxWidth: .infinity)
             }
+            .onChange(of: state.scrollTo) { target in if let target { reader.scrollTo(target, anchor: .top) } }
+            }
+            if state.tab == .realDock { ApplyBar(dock: RealDock.shared) }
         }
         .background(ThemeBackground(style: style).ignoresSafeArea())
         .tint(Color.accent)
@@ -209,7 +212,7 @@ struct Welcome: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
-        Card(title: L("Welcome! Two quick choices"), subtitle: L("You can change both later in Settings and Search bar.")) {
+        Card(title: L("Welcome! A few quick choices"), subtitle: L("You can change all of them later.")) {
             Picker(L("Language"), selection: settings.binding(\.language)) {
                 Text(L("Like the Mac")).tag("system")
                 Text("English").tag("en")
@@ -224,6 +227,8 @@ struct Welcome: View {
                 }
                 .pickerStyle(.segmented).frame(maxWidth: 520)
             }
+            SwitchRow(L("Show My Dock"), help: L("A Dock of Dockiko itself at the bottom of the screen, with your apps. You can try it now and change it on the page My Dock."),
+                      Binding(get: { settings.values.myDock.isOn }, set: { on in if on { MyDock.shared.turnOn() } else { settings.change { $0.myDock.isOn = false } } }))
             Button(L("Done")) { settings.change { $0.knowsBasics = true } }.keyboardShortcut(.defaultAction)
         }
     }
@@ -293,7 +298,7 @@ struct RealDockPage: View {
             DockPreview(values: dock.draft).frame(width: 260, height: 160)
         }
         HStack(spacing: 10) {
-            Button(L("Apply")) { dock.apply() }.keyboardShortcut(.defaultAction).disabled(!dock.hasChanges || dock.isBusy)
+            Button(L("Apply")) { dock.apply() }.disabled(!dock.hasChanges || dock.isBusy)
             Button(L("Undo my choices")) { dock.draft = dock.current }.disabled(!dock.hasChanges || dock.isBusy)
             if dock.isBusy { ProgressView().controlSize(.small) }
             Spacer()
@@ -562,18 +567,24 @@ struct MyDockPage: View {
                 Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }
                 Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
                 Spacer()
-                Menu(L("More")) {
-                    Button(L("Save My Dock in a file…")) { MyDock.shared.exportDock() }
-                    Button(L("Import a Dock…")) { MyDock.shared.importDock() }
-                    Divider()
-                    Button(L("Start again with the apps of the real Dock")) {
+                Button(L("Start again…")) {
+                    if Self.confirmStartAgain() {
                         settings.change { $0.myDock.isFilled = false }
                         MyDock.shared.turnOn()
                     }
                 }
-                .fixedSize()
+                .help(L("Start again with the apps of the real Dock"))
             }
+            Divider()
+            HStack {
+                Button { MyDock.shared.exportDock() } label: { Label(L("Save My Dock in a file…"), systemImage: "square.and.arrow.down") }
+                Button { MyDock.shared.importDock() } label: { Label(L("Import a Dock…"), systemImage: "square.and.arrow.up") }
+                Spacer()
+            }
+            Text(L("A Dock file holds your apps, folders and look, to keep or to share. It holds nothing else of your Mac."))
+                .font(.caption).foregroundColor(.secondary)
         }
+        ProfilesCard(settings: settings).id("profiles")
         Card(title: L("Look and feel")) {
             Picker(L("Place on the screen"), selection: settings.binding(\.myDock.edge)) {
                 ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
@@ -665,6 +676,15 @@ struct MyDockPage: View {
 
     private func changeFolder(_ id: UUID, _ body: (inout [String]) -> Void) {
         settings.change { prefs in if let i = prefs.myDock.entries.firstIndex(where: { $0.id == id }) { body(&prefs.myDock.entries[i].apps) } }
+    }
+
+    static func confirmStartAgain() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = L("Start again with the apps of the real Dock?")
+        alert.informativeText = L("My Dock gets the apps of your real Dock again. Your folders and own apps in My Dock go away; the look stays.")
+        alert.addButton(withTitle: L("Start again"))
+        alert.addButton(withTitle: L("Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func chooseApps() -> [URL]? {
@@ -797,6 +817,85 @@ struct SettingsPage: View {
                     NSWorkspace.shared.open(AppInfo.home)
                 }
             }
+        }
+    }
+}
+
+// MARK: - Profiles
+
+/// Switch between saved versions of My Dock, for example Work and Free time.
+struct ProfilesCard: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        let s = settings.values
+        Card(title: L("Profiles"), subtitle: L("Switch between Docks, for example Work and Free time. Each profile keeps its own apps, folders and look; changes go into the profile in use.")) {
+            if s.profiles.isEmpty {
+                Button { addProfile() } label: { Label(L("Save this Dock as a profile…"), systemImage: "plus.rectangle.on.rectangle") }
+            } else {
+                HStack(spacing: 8) {
+                    ForEach(s.profiles) { profile in
+                        let on = profile.id == s.activeProfile
+                        Button { settings.change { Profiles.use(profile.id, in: &$0) } } label: {
+                            Text(profile.name).lineLimit(1)
+                                .font(.callout.weight(on ? .semibold : .regular))
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(Capsule().fill(on ? Color.accent.opacity(0.25) : Color.primary.opacity(0.07)))
+                                .overlay(Capsule().strokeBorder(on ? Color.accent : .clear, lineWidth: 1.5))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(profile.name).accessibilityAddTraits(on ? .isSelected : [])
+                        .help(on ? L("In use") : L("Use this profile"))
+                    }
+                }
+                HStack {
+                    Button(L("New profile…")) { addProfile() }.disabled(s.profiles.count >= Profiles.max)
+                    if let active = s.profiles.first(where: { $0.id == s.activeProfile }) {
+                        Button(L("Rename…")) {
+                            if let name = Profiles.askName(title: L("New name for this profile"), button: L("Rename"), name: active.name) {
+                                settings.change { Profiles.rename(active.id, to: name, in: &$0) }
+                            }
+                        }
+                        Button(L("Remove profile")) { settings.change { Profiles.remove(active.id, in: &$0) } }
+                            .help(L("Only the profile goes; My Dock stays as it is."))
+                    }
+                    Spacer()
+                }
+                Text(L("Also from the menu bar icon and the search bar: type the name of a profile.")).font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func addProfile() {
+        let first = settings.values.profiles.isEmpty
+        guard let name = Profiles.askName(title: first ? L("Save this Dock as a profile") : L("New profile"), button: L("Save"),
+                                          name: first ? L("Work") : "",
+                                          text: first ? L("For example Work, Games or Free time.") : L("The new profile starts as a copy of this Dock. Change it after, for example Games or Free time.")) else { return }
+        settings.change { Profiles.add(name, in: &$0) }
+    }
+}
+
+// MARK: - Apply bar
+
+/// Stays at the bottom of the Real Dock page while there are choices to apply, so nobody has to scroll back up.
+struct ApplyBar: View {
+    @ObservedObject var dock: RealDock
+
+    var body: some View {
+        if dock.hasChanges {
+            HStack(spacing: 10) {
+                Image(systemName: "slider.horizontal.3").foregroundColor(.secondary)
+                Text(L("You changed something. Apply it to the real Dock?")).font(.callout)
+                Spacer()
+                if dock.isBusy { ProgressView().controlSize(.small) }
+                Button(L("Undo my choices")) { dock.draft = dock.current }.disabled(dock.isBusy)
+                Button(L("Apply")) { dock.apply() }.keyboardShortcut(.defaultAction).disabled(dock.isBusy)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 12)
+            .background(.regularMaterial)
+            .overlay(alignment: .top) { Divider() }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }

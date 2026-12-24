@@ -37,6 +37,12 @@ enum StressTest {
         }
         repeatStep("slide away and back", 60) { n in MyDock.shared.setTucked(n % 2 == 0) }
         repeatStep("remove match and find it again", 20) { n in n % 2 == 0 ? MyDock.shared.removeMatch() : MyDock.shared.findMatch() }
+        repeatStep("profiles: make 10, switch 100 times", 110) { n in
+            settings.change { prefs in
+                if n < Profiles.max { Profiles.add("P\(n)", in: &prefs); prefs.myDock.theme = [.sun, .glass, .night][n % 3] }
+                else if let id = prefs.profiles.randomElement()?.id { Profiles.use(id, in: &prefs) }
+            }
+        }
         repeatStep("language", 20) { n in settings.change { $0.language = n % 2 == 0 ? "nl" : "en" } }
         repeatStep("200 apps in My Dock", 1) { _ in
             let apps = AppIndex.read().prefix(200).map(\.path)
@@ -63,7 +69,7 @@ enum StressTest {
                     print("hide the real Dock: \(settings.values.myDock.hidesRealDock), hiding before: \(String(describing: settings.values.myDock.realHidingBefore))")
                     settings.saveNow()
                     let saved = AppSettings(file: settings.file).values
-                    print("saved the last values: \(saved.language == settings.values.language && saved.myDock.entries.count == settings.values.myDock.entries.count)")
+                    print("saved the last values: \(saved.language == settings.values.language && saved.myDock.entries.count == settings.values.myDock.entries.count && saved.profiles == settings.values.profiles)")
                     print("stress test done")
                     if ProcessInfo.processInfo.environment["DOCKIKO_STRESS_STAY"] == nil { exit(0) }
                 }

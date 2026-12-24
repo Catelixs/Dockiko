@@ -26,8 +26,59 @@ enum SelfTest {
         dockFile()
         updates()
         openApps(folder)
+        profiles(folder)
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
+    }
+
+    /// Profiles: switching keeps changes, leaves the rest of My Dock alone, and old settings without profiles still load.
+    private static func profiles(_ folder: URL) {
+        var prefs = Preferences()
+        prefs.myDock.isOn = true
+        prefs.myDock.hidesRealDock = true
+        prefs.myDock.entries = [DockEntry(name: "Notes", path: "/System/Applications/Notes.app")]
+        prefs.myDock.theme = .night
+        let work = Profiles.add("  Work  ", in: &prefs)
+        check("a profile keeps the Dock as it is and is in use", work != nil && prefs.activeProfile == work && prefs.profiles.first?.name == "Work")
+        prefs.myDock.theme = .sun
+        let free = Profiles.add("Free time", in: &prefs)!
+        check("a change goes into the profile in use, a new profile starts as a copy",
+              prefs.profiles.first?.dock.theme == .sun && prefs.activeProfile == free && prefs.myDock.theme == .sun)
+        prefs.myDock.entries = [DockEntry(name: "Chess", path: "/System/Applications/Chess.app")]
+        Profiles.use(work!, in: &prefs)
+        prefs.myDock.theme = .night
+        Profiles.use(free, in: &prefs)
+        Profiles.use(work!, in: &prefs)
+        check("switching puts the apps and look of the profile in My Dock",
+              prefs.myDock.theme == .night && prefs.myDock.entries.map(\.path) == ["/System/Applications/Notes.app"] && prefs.activeProfile == work)
+        check("switching leaves My Dock on and the real Dock hidden", prefs.myDock.isOn && prefs.myDock.hidesRealDock)
+        prefs.myDock.edge = .left
+        Profiles.use(free, in: &prefs)
+        check("the other profile comes back as it was", prefs.myDock.theme == .sun && prefs.myDock.entries.map(\.path) == ["/System/Applications/Chess.app"])
+        Profiles.use(work!, in: &prefs)
+        check("a change made in a profile is still there when you come back", prefs.myDock.edge == .left)
+        check("an empty name gives no profile", Profiles.add("   ", in: &prefs) == nil)
+        for n in 0..<20 { Profiles.add("P\(n)", in: &prefs) }
+        check("at most 10 profiles", prefs.profiles.count == Profiles.max)
+        check("a long name is cut", Profiles.cleanName(String(repeating: "a", count: 300)).count == Profiles.maxName)
+        Profiles.rename(free, to: "Games", in: &prefs)
+        check("a profile can get another name", prefs.profiles.contains { $0.id == free && $0.name == "Games" })
+        let before = prefs.myDock
+        Profiles.remove(prefs.activeProfile!, in: &prefs)
+        check("removing a profile leaves My Dock as it is", prefs.myDock == before && prefs.activeProfile == nil)
+
+        let file = folder.appendingPathComponent("profiles.json")
+        let saved = AppSettings(file: file)
+        saved.change { $0 = prefs }
+        saved.saveNow()
+        check("profiles are kept after a restart", AppSettings(file: file).values.profiles == prefs.profiles)
+        let old = #"{"language":"nl","myDock":{"isOn":true,"theme":"night"}}"#
+        try? Data(old.utf8).write(to: file)
+        let loaded = AppSettings(file: file).values
+        check("settings without profiles still load", loaded.profiles.isEmpty && loaded.activeProfile == nil && loaded.myDock.theme == .night)
+        let lost = #"{"activeProfile":"6F9619FF-8B86-D011-B42D-00C04FC964FF","profiles":[]}"#
+        try? Data(lost.utf8).write(to: file)
+        check("a profile in use that is gone is forgotten", AppSettings(file: file).values.activeProfile == nil)
     }
 
     /// Only real apps get a tile among the open apps: no "exec" blocks of tools or test copies.

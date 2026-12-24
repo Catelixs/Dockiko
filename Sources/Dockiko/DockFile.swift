@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// My Dock in a file, to keep it or to give it to someone else: the apps, the folders and the look.
 /// Only names and places of apps, nothing else of the Mac.
-struct DockFile: Codable {
+struct DockFile: Codable, Equatable {
     static let kindName = "Dockiko Dock"
     static let type = UTType(filenameExtension: "dockiko", conformingTo: .json) ?? .json
     /// A Dock file is small; anything bigger is no Dock file.

@@ -199,7 +199,7 @@ enum ResultKind: Int, Comparable {
 }
 
 enum QuickAction: String {
-    case toggleMyDock, openSettings, openRealDock, openApp
+    case toggleMyDock, openSettings, openRealDock, openApp, useProfile
 }
 
 struct SearchResult: Identifiable, Equatable {
@@ -398,7 +398,7 @@ final class Search: ObservableObject {
         let recent = settings.values.search.recent.filter(Apps.exists).prefix(6).map {
             SearchResult(id: "app:" + $0, kind: .app, title: Apps.name(of: $0), path: $0)
         }
-        return Array(recent) + Array(actions(for: "").prefix(4))
+        return Array(recent) + Array(actions(for: "").prefix(6))
     }
 
     private func changed() {
@@ -462,10 +462,16 @@ final class Search: ObservableObject {
         if matches([toggle, "dock", "my dock", "mijn dock"]) {
             list.append(SearchResult(id: "act:dock", kind: .action, title: toggle, subtitle: "Dockiko", symbol: "dock.rectangle", action: .toggleMyDock))
         }
-        if !q.isEmpty, matches([L("Settings of the real Dock"), "dock", "size", "grootte", "hide", "verbergen"]) {
+        let s = settings.values
+        for profile in s.profiles where profile.id != s.activeProfile {
+            guard matches([profile.name, "profile", "profiel", L("Profile")]) else { continue }
+            list.append(SearchResult(id: "prof:" + profile.id.uuidString, kind: .action, title: L("Use profile %@", profile.name), subtitle: L("My Dock"),
+                                     path: profile.id.uuidString, symbol: "rectangle.stack", action: .useProfile))
+        }
+        if matches([L("Settings of the real Dock"), "dock", "size", "grootte", "hide", "verbergen"]) {
             list.append(SearchResult(id: "act:real", kind: .action, title: L("Settings of the real Dock"), subtitle: "Dockiko", symbol: "slider.horizontal.3", action: .openRealDock))
         }
-        if !q.isEmpty, matches(["Dockiko", L("Settings"), "settings", "instellingen"]) {
+        if matches(["Dockiko", L("Settings"), "settings", "instellingen"]) {
             list.append(SearchResult(id: "act:settings", kind: .action, title: L("Open Dockiko"), subtitle: "Dockiko", symbol: "gearshape", action: .openSettings))
         }
         if !q.isEmpty {
@@ -530,6 +536,8 @@ final class Search: ObservableObject {
             case .openSettings: AppDelegate.shared?.openWindow(tab: .home)
             case .openRealDock: AppDelegate.shared?.openWindow(tab: .realDock)
             case .openApp: if let path = result.path { Apps.open(path) }
+            case .useProfile:
+                if let text = result.path, let id = UUID(uuidString: text) { settings.change { Profiles.use(id, in: &$0) } }
             case nil: break
             }
         case .app, .folder, .file:

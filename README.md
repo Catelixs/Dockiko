@@ -10,8 +10,10 @@ macOS 13 or newer · Apple Silicon and Intel · free
 
 - **The real Dock, made easy**: size, magnification, place, hiding faster (no waiting, quicker sliding), the effect when a window gets small, recent apps off, and empty spaces to make groups. A small example shows your choice before you apply it.
 - **Always a way back**: before its first change Dockiko keeps a copy of your Dock settings. **Back to my old Dock** puts them back with one click; your apps stay where they are.
-- **My Dock**: a Dock of Dockiko itself, next to the real Dock or in its place. Four themes (Sun, Glass, Night, and Wallpaper, which takes the colour of your wallpaper, also a [Velieko](https://github.com/catelixs/Velieko) wallpaper), folders with apps such as "Work" or "Games", magnification, a gentle bounce, and the apps that are open. Drop apps on it to keep them. **Find match** makes a theme from the colours of your wallpaper, also a Velieko video, and changes along with it.
-- **Search bar** with ⌥ Space (or another shortcut): apps, files and folders, a small calculator (`12*4+3`, `20%`, `(5+3)/2`), and quick actions such as showing My Dock or opening an app of the family. In the same theme as My Dock.
+- **My Dock**: a Dock of Dockiko itself, next to the real Dock or in its place. Six themes (Sun, Glass, Night, Wallpaper, which takes the colour of your wallpaper, also a [Velieko](https://github.com/catelixs/Velieko) wallpaper, Match and Own, with two colours of your own), folders with apps such as "Work" or "Games", magnification, and the apps that are open. Choose what happens when an app opens: bounce, one big jump, pop, wiggle, glow or nothing. My Dock can hide by itself: it slides away over the edge and comes back when you move the mouse there. **Find match** makes a theme from the colours of your wallpaper, also a Velieko video, and changes along with it.
+- **Edit My Dock** with a live preview: drag to change the order, drop apps on My Dock to keep them, or add the apps that are open now with one click. **Save My Dock in a file** to keep or share it, and **import** a Dock from someone else.
+- **Profiles**: keep several Docks, for example *Work* and *Free time*, and switch from the window, the menu bar icon or the search bar.
+- **Search bar** with ⌥ Space (or another shortcut): apps, files and folders, a small calculator (`12*4+3`, `20%`, `(5+3)/2`), and quick actions such as showing My Dock, switching to a profile or opening an app of the family; the empty search bar shows them. In the same theme as My Dock.
 - Want ⌘ Space? Dockiko explains how to turn it off for Spotlight; it never changes that by itself.
 - Nine themes for the window itself, the same as in the other apps of the family, and Nuviko can set them all at once.
 - English and Dutch
@@ -28,7 +30,7 @@ Needs macOS 13 or newer, on Apple Silicon or Intel.
 2. Open Dockiko. macOS says it *could not verify* that Dockiko is free of malware. Click **Done** (not *Move to Trash*).
 3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Dockiko. Confirm with your password or Touch ID.
 
-You only do this once; updates from inside the app don't show the warning again.
+You only do this once: every version of Dockiko is signed with the same certificate, so macOS does not ask again, also not after an update.
 
 **Why the warning?** Apple only trusts apps from developers who pay for a developer account and send every version to Apple to be checked. Dockiko is a free hobby project without that account. All the source code is here, so anyone can check it or build the app themselves.
 
