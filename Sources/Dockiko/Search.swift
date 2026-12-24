@@ -366,7 +366,7 @@ final class Search: ObservableObject {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens[0]
         let visible = screen.visibleFrame, my = settings.values.myDock
-        let above = my.isOn && my.edge == .bottom ? my.iconSize + my.iconSize * 0.32 + 14 : 40
+        let above = my.isOn && my.edge == .bottom && !my.autoHides ? my.iconSize + my.iconSize * 0.32 + 14 : 40
         let width = min(660.0, visible.width - 40), height = min(520.0, visible.height - above - 20)
         panel.setFrame(NSRect(x: visible.midX - width / 2, y: visible.minY + above, width: width, height: height).integral, display: true)
     }

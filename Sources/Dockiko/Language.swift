@@ -19,6 +19,8 @@ enum Translations {
         "At most %@ spaces.": "Hooguit %@ ruimtes.",
         "Match": "Match",
         "Find match": "Zoek een match",
+        "My Dock slides away over the edge, and comes back when you move the mouse to that edge.": "Mijn Dock duikt weg over de rand, en komt terug als je de muis naar die rand beweegt.",
+        "Hide My Dock automatically": "Verberg Mijn Dock automatisch",
         "When the Mac is set to reduce motion, only Glow plays.": "Als de Mac minder beweging gebruikt, speelt alleen Gloeien.",
         "Turn on My Dock to see it.": "Zet Mijn Dock aan om het te zien.",
         "Plays it on the first app of My Dock.": "Speelt het af op de eerste app van Mijn Dock.",

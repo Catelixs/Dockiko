@@ -573,6 +573,7 @@ struct MyDockPage: View {
             }
             Text(L("When the Mac is set to reduce motion, only Glow plays.")).font(.caption).foregroundColor(.secondary)
             SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
+            SwitchRow(L("Hide My Dock automatically"), help: L("My Dock slides away over the edge, and comes back when you move the mouse to that edge."), settings.binding(\.myDock.autoHides))
             SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
             if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
                 Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),

@@ -84,6 +84,8 @@ struct MyDockSettings: Codable, Equatable {
     /// The apps of the real Dock were taken over once.
     var isFilled = false
     var hidesRealDock = false
+    /// My Dock slides away, and comes back when the mouse goes to its edge of the screen.
+    var autoHides = false
     /// The screen My Dock is on (its key); nil: the main screen. A screen that is gone falls back to the main one.
     var screen: String?
     /// How the real Dock hid before My Dock hid it, to put back.
@@ -110,6 +112,7 @@ struct MyDockSettings: Codable, Equatable {
         entries = Array(c.value(.entries, d.entries).prefix(200))
         isFilled = c.value(.isFilled, d.isFilled)
         hidesRealDock = c.value(.hidesRealDock, d.hidesRealDock)
+        autoHides = c.value(.autoHides, d.autoHides)
         screen = c.value(.screen, d.screen)
         realHidingBefore = c.value(.realHidingBefore, d.realHidingBefore)
         match = c.value(.match, d.match)
@@ -371,6 +374,7 @@ final class MyDock: ObservableObject {
             changeRealDock(nil)
         }
         if new.isOn { show() } else { hide() }
+        watchEdge(new.isOn && new.autoHides)
         rebuild()
     }
 
@@ -443,7 +447,61 @@ final class MyDock: ObservableObject {
         panel?.orderFrontRegardless()
     }
 
+    // MARK: Hiding by itself
+
+    /// My Dock has slid away over the edge.
+    @Published private(set) var tucked = false
+    private var edgeWatch: Timer?
+    private var leftAt: Date?
+
+    /// Looks where the mouse is, a few times a second, only while auto-hide is on. No permission needed.
+    /// The timer only runs in the default mode: while a menu of My Dock is open it waits, so the Dock stays.
+    private func watchEdge(_ on: Bool) {
+        guard on else {
+            edgeWatch?.invalidate()
+            edgeWatch = nil
+            setTucked(false)
+            return
+        }
+        guard edgeWatch == nil else { return }
+        leftAt = nil
+        edgeWatch = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.checkMouse() }
+    }
+
+    private func checkMouse() {
+        guard let panel, let screen = Self.screen(for: options.screen) else { return }
+        let mouse = NSEvent.mouseLocation, frame = panel.frame, edges = screen.frame
+        if tucked {
+            let atEdge: Bool
+            switch options.edge {
+            case .bottom: atEdge = mouse.y <= edges.minY + 2 && mouse.x >= frame.minX && mouse.x <= frame.maxX
+            case .left: atEdge = mouse.x <= edges.minX + 2 && mouse.y >= frame.minY && mouse.y <= frame.maxY
+            case .right: atEdge = mouse.x >= edges.maxX - 3 && mouse.y >= frame.minY && mouse.y <= frame.maxY
+            }
+            if atEdge { setTucked(false) }
+        } else if frame.contains(mouse) || hovered != nil || moving != nil {
+            leftAt = nil
+        } else if let leftAt {
+            if Date().timeIntervalSince(leftAt) > 0.6 { setTucked(true) }
+        } else {
+            leftAt = Date()
+        }
+    }
+
+    func setTucked(_ on: Bool) {
+        leftAt = nil
+        guard tucked != on else { return }
+        if on { hovered = nil }
+        // Away: clicks go through to what is behind it.
+        panel?.ignoresMouseEvents = on
+        let motion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(motion ? nil : on ? .easeIn(duration: 0.22) : .spring(response: 0.3, dampingFraction: 0.82)) { tucked = on }
+    }
+
     private func hide() {
+        edgeWatch?.invalidate()
+        edgeWatch = nil
+        tucked = false
         panel?.orderOut(nil)
         panel?.contentView = nil
         panel = nil
@@ -636,8 +694,11 @@ struct DockBar: View {
             }
             return true
         }
+        // Auto-hide: the whole bar slides out over its edge.
+        let away = dock.tucked ? size * 2 + 80 : 0
         bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
             .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, 4)
+            .offset(x: o.edge == .left ? -away : o.edge == .right ? away : 0, y: o.edge == .bottom ? away : 0)
     }
 
     /// Bigger near the mouse, like the real Dock.
