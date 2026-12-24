@@ -152,8 +152,6 @@ enum Apps {
         return icon
     }
 
-    static func forgetIcons() { icons.removeAll() }
-
     static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
 
     /// Opens an app, or brings it to the front with its windows.
@@ -191,7 +189,9 @@ final class WallpaperColour: ObservableObject {
         observers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshIfNeeded() })
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshIfNeeded() })
         // The wallpaper can change without telling: look now and then, which costs almost nothing when it stayed the same.
-        observers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refreshIfNeeded() })
+        let look = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refreshIfNeeded() }
+        look.tolerance = 5
+        observers.append(look)
         refresh()
     }
 
@@ -357,6 +357,15 @@ final class MyDock: ObservableObject {
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.place()
         })
+        // Nobody can reach the edge while the screens sleep: the mouse watch rests until they wake.
+        observers.append(center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.edgeWatch?.invalidate()
+            self?.edgeWatch = nil
+        })
+        observers.append(center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.watchEdge(self.options.isOn && self.options.autoHides)
+        })
         // Also needed without My Dock: the search bar can have the Match theme.
         WallpaperColour.shared.start()
     }
@@ -494,6 +503,8 @@ final class MyDock: ObservableObject {
         guard edgeWatch == nil else { return }
         leftAt = nil
         edgeWatch = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.checkMouse() }
+        // A little room lets macOS bundle these wakeups with others; 0.1 s at most still feels instant.
+        edgeWatch?.tolerance = 0.02
     }
 
     private func checkMouse() {

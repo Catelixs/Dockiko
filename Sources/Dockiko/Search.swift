@@ -321,6 +321,8 @@ final class Search: ObservableObject {
         // Already open (from the menu, say): only bring it forward, or the keys would be caught twice.
         if isVisible, let panel { panel.makeKeyAndOrderFront(nil); return }
         AppIndex.refreshIfOld()
+        // Fresh icons each time the bar opens, so an app that was updated meanwhile shows its new icon.
+        SearchIcons.forget()
         if panel == nil {
             let panel = SearchPanel()
             panel.contentView = NSHostingView(rootView: SearchView(search: self, settings: settings))
@@ -673,7 +675,7 @@ struct SearchView: View {
                 } else if let symbol = result.symbol {
                     Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
                 } else if let path = result.path {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().interpolation(.high)
+                    Image(nsImage: SearchIcons.icon(path)).resizable().interpolation(.high)
                 }
             }
             .foregroundColor(ink.opacity(0.85)).frame(width: 28, height: 28)
@@ -693,4 +695,20 @@ struct SearchView: View {
         .accessibilityLabel(result.title)
         .accessibilityAddTraits(.isButton)
     }
+}
+
+/// Icons of results, kept for the next key press: the list is drawn again at every letter and arrow key.
+/// Exactly the icon Finder shows for that path (a link keeps its arrow), only looked up once.
+enum SearchIcons {
+    nonisolated(unsafe) private static var icons: [String: NSImage] = [:]
+
+    static func icon(_ path: String) -> NSImage {
+        if let icon = icons[path] { return icon }
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        if icons.count > 300 { icons.removeAll() }
+        icons[path] = icon
+        return icon
+    }
+
+    static func forget() { icons.removeAll() }
 }
