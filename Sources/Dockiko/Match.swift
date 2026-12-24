@@ -84,6 +84,14 @@ struct MatchedLook: Codable, Equatable {
 
     init(top: UInt32, bottom: UInt32, dark: Bool, turn: Int = 0) { (self.top, self.bottom, self.dark, self.turn) = (top, bottom, dark, turn) }
 
+    /// Two colours you chose yourself; dark when they are dark together, so the text on it stays readable.
+    static func own(top: UInt32, bottom: UInt32) -> MatchedLook {
+        func light(_ hex: UInt32) -> Double {
+            0.299 * Double(hex >> 16 & 0xFF) / 255 + 0.587 * Double(hex >> 8 & 0xFF) / 255 + 0.114 * Double(hex & 0xFF) / 255
+        }
+        return MatchedLook(top: top & 0xFFFFFF, bottom: bottom & 0xFFFFFF, dark: (light(top) + light(bottom)) / 2 < 0.58)
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         top = c.value(.top, 0xFFC83D) & 0xFFFFFF

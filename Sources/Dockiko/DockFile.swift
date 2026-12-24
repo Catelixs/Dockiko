@@ -19,8 +19,11 @@ struct DockFile: Codable {
     var openEffect: OpenEffect
     var showsRunning: Bool
     var match: MatchedLook?
+    var own: MatchedLook
+    var autoHides: Bool
 
     init(_ my: MyDockSettings) {
+        (own, autoHides) = (my.own, my.autoHides)
         (entries, theme, edge, iconSize, magnifies, openEffect, showsRunning, match) =
             (my.entries, my.theme, my.edge, my.iconSize, my.magnifies, my.openEffect, my.showsRunning, my.match)
     }
@@ -38,6 +41,8 @@ struct DockFile: Codable {
         openEffect = c.value(.openEffect, d.openEffect)
         showsRunning = c.value(.showsRunning, d.showsRunning)
         match = c.value(.match, nil as MatchedLook?)
+        own = c.value(.own, d.own)
+        autoHides = c.value(.autoHides, d.autoHides)
     }
 
     enum Problem: Error { case notADock, tooBig }
@@ -71,6 +76,8 @@ struct DockFile: Codable {
         my.openEffect = openEffect
         my.showsRunning = showsRunning
         my.match = match
+        my.own = .own(top: own.top, bottom: own.bottom)
+        my.autoHides = autoHides
         if my.theme == .match && my.match == nil { my.theme = .glass }
         my.isFilled = true
     }

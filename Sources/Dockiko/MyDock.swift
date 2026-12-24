@@ -6,7 +6,7 @@ import SwiftUI
 // next to the real Dock or in its place (the real Dock is then only hidden through its own setting).
 
 enum DockTheme: String, Codable, CaseIterable, Identifiable {
-    case sun, glass, night, wallpaper, match
+    case sun, glass, night, wallpaper, match, own
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -15,6 +15,7 @@ enum DockTheme: String, Codable, CaseIterable, Identifiable {
         case .night: return L("Night")
         case .wallpaper: return L("Wallpaper")
         case .match: return L("Match")
+        case .own: return L("Own")
         }
     }
 }
@@ -94,6 +95,8 @@ struct MyDockSettings: Codable, Equatable {
     var oldAutohideBefore: Bool?
     /// The look "Find match" made from the wallpaper.
     var match: MatchedLook?
+    /// Your own two colours (theme Own).
+    var own = MatchedLook(top: 0xFFC83D, bottom: 0xFF6A3D, dark: false)
     var followsWallpaper = true
 
     static let sizes = 32.0...96.0
@@ -125,6 +128,7 @@ struct MyDockSettings: Codable, Equatable {
         realHidingBefore = c.value(.realHidingBefore, d.realHidingBefore)
         if realHidingBefore != nil { oldAutohideBefore = nil }
         match = c.value(.match, d.match)
+        own = c.value(.own, d.own)
         followsWallpaper = c.value(.followsWallpaper, d.followsWallpaper)
         if theme == .match && match == nil { theme = d.theme }
     }
@@ -250,6 +254,7 @@ struct DockBackground: View {
             let c = wallpaper.usingColorSpace(.sRGB) ?? wallpaper
             return 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent < 0.62
         case .match: return AppSettings.shared.values.myDock.match?.dark ?? false
+        case .own: return AppSettings.shared.values.myDock.own.dark
         }
     }
 
@@ -272,6 +277,10 @@ struct DockBackground: View {
                 LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom)
             case .match:
                 let look = match ?? AppSettings.shared.values.myDock.match ?? MatchedLook(top: 0xFFC83D, bottom: 0xFF6A3D, dark: false)
+                LinearGradient(colors: [Color(hex: look.top), Color(hex: look.bottom)], startPoint: .top, endPoint: .bottom).opacity(0.94)
+                RadialGradient(colors: [.white.opacity(look.dark ? 0.16 : 0.4), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+            case .own:
+                let look = AppSettings.shared.values.myDock.own
                 LinearGradient(colors: [Color(hex: look.top), Color(hex: look.bottom)], startPoint: .top, endPoint: .bottom).opacity(0.94)
                 RadialGradient(colors: [.white.opacity(look.dark ? 0.16 : 0.4), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
             }

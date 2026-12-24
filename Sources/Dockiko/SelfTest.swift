@@ -218,6 +218,14 @@ enum SelfTest {
         if let file = try? DockFile.read(data) { file.apply(to: &back) }
         check("a saved Dock comes back the same", back.entries.map(\.path) == my.entries.map(\.path) && back.entries[1].apps == my.entries[1].apps
               && back.theme == .night && back.iconSize == 60 && back.entries[0].id != my.entries[0].id)
+        check("own colours: dark ones get light text, light ones dark text", MatchedLook.own(top: 0x101830, bottom: 0x203050).dark && !MatchedLook.own(top: 0xFFF4D0, bottom: 0xFFD080).dark)
+        var ownDock = MyDockSettings()
+        ownDock.theme = .own
+        ownDock.own = .own(top: 0x224466, bottom: 0x113355)
+        ownDock.autoHides = true
+        var ownBack = MyDockSettings()
+        if let file = try? DockFile.read((try? DockFile(ownDock).data()) ?? Data()) { file.apply(to: &ownBack) }
+        check("own colours and hiding by itself travel in a Dock file", ownBack.theme == .own && ownBack.own.top == 0x224466 && ownBack.autoHides)
         check("a file that is no Dock is refused", (try? DockFile.read(Data("{\"kind\":\"other\"}".utf8))) == nil && (try? DockFile.read(Data("nonsense".utf8))) == nil)
         check("a huge file is refused", (try? DockFile.read(Data(count: DockFile.maxBytes + 1))) == nil)
         let odd = Data(#"{"kind":"Dockiko Dock","entries":[{"name":"x","path":"/bin/rm"},{"name":"y","path":"/Applications/Safari.app"}],"theme":"match","iconSize":5000}"#.utf8)

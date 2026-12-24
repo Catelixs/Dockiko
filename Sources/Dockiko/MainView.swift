@@ -471,6 +471,19 @@ struct MyDockPage: View {
     @ObservedObject private var real = RealDock.shared
     @Local private var openFolder: UUID?
 
+    /// One of the two own colours, as a colour well can change it.
+    private func ownColour(_ key: WritableKeyPath<MatchedLook, UInt32>) -> Binding<Color> {
+        Binding(get: { Color(hex: settings.values.myDock.own[keyPath: key]) }, set: { colour in
+            guard let rgb = NSColor(colour).usingColorSpace(.sRGB) else { return }
+            let hex = UInt32((rgb.redComponent * 255).rounded()) << 16 | UInt32((rgb.greenComponent * 255).rounded()) << 8 | UInt32((rgb.blueComponent * 255).rounded())
+            settings.change { prefs in
+                var look = prefs.myDock.own
+                look[keyPath: key] = hex
+                prefs.myDock.own = .own(top: look.top, bottom: look.bottom)
+            }
+        })
+    }
+
     var body: some View {
         let my = settings.values.myDock
         Hero(title: L("My Dock"), text: L("A Dock of Dockiko itself, at the edge of the screen. With themes, folders like \"Work\" or \"Games\", and gentle animations. It works next to the real Dock, or in its place."),
@@ -505,6 +518,17 @@ struct MyDockPage: View {
                     .buttonStyle(.plain).frame(maxWidth: .infinity)
                     .accessibilityLabel(theme.title).accessibilityAddTraits(on ? .isSelected : [])
                 }
+            }
+            if my.theme == .own {
+                HStack(spacing: 18) {
+                    ColorPicker(L("Top"), selection: ownColour(\.top), supportsOpacity: false)
+                    ColorPicker(L("Bottom"), selection: ownColour(\.bottom), supportsOpacity: false)
+                    if let match = my.match {
+                        Button(L("Start from the match")) { settings.change { $0.myDock.own = .own(top: match.top, bottom: match.bottom) } }
+                            .help(L("Takes the colours of Find match, so you can change them a little."))
+                    }
+                }
+                Text(L("Your own two colours, from top to bottom. The search bar gets them too.")).font(.caption).foregroundColor(.secondary)
             }
             if my.theme == .wallpaper {
                 Text(L("Takes the colour of your wallpaper, also a Velieko wallpaper, and changes along with it.")).font(.caption).foregroundColor(.secondary)
@@ -574,7 +598,13 @@ struct MyDockPage: View {
             }
             Text(L("When the Mac is set to reduce motion, only Glow plays.")).font(.caption).foregroundColor(.secondary)
             SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
-            SwitchRow(L("Hide My Dock automatically"), help: L("My Dock slides away over the edge, and comes back when you move the mouse to that edge."), settings.binding(\.myDock.autoHides))
+            SwitchRow(L("Hide My Dock automatically"), help: L("My Dock slides away over the edge, and comes back when you move the mouse to that edge."),
+                      Binding(get: { my.autoHides }, set: { on in
+                // A real Dock that also hides at this edge would come up together with My Dock: it stays away then.
+                let both = on && my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge
+                settings.change { $0.myDock.autoHides = on; if both { $0.myDock.hidesRealDock = true } }
+                if both { ViewState.shared.message = L("Your real Dock now stays away too, or both would come up at the edge together. Press ⌥⌘D to show it.") }
+            }))
             SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
             if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
                 Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
