@@ -323,6 +323,7 @@ final class Search: ObservableObject {
         AppIndex.refreshIfOld()
         // Fresh icons each time the bar opens, so an app that was updated meanwhile shows its new icon.
         SearchIcons.forget()
+        Apps.forgetIcons()
         if panel == nil {
             let panel = SearchPanel()
             panel.contentView = NSHostingView(rootView: SearchView(search: self, settings: settings))
@@ -661,7 +662,7 @@ struct SearchView: View {
     private func tile(_ result: SearchResult, index: Int, ink: Color) -> some View {
         let on = index == search.selected
         return VStack(spacing: 5) {
-            if let path = result.path { Image(nsImage: Apps.icon(path)).resizable().interpolation(.high).frame(width: 46, height: 46) }
+            if let path = result.path { AppIcon(path: path).frame(width: 46, height: 46) }
             Text(result.title).font(.system(size: 11)).lineLimit(1).truncationMode(.tail).foregroundColor(ink)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 8)

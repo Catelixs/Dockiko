@@ -414,7 +414,7 @@ struct DockEditorPreview: View {
                 ForEach(my.entries) { entry in
                     Group {
                         if let path = entry.path {
-                            Image(nsImage: Apps.icon(path)).resizable().opacity(Apps.exists(path) ? 1 : 0.35)
+                            AppIcon(path: path).opacity(Apps.exists(path) ? 1 : 0.35)
                         } else {
                             FolderIcon(entry: entry, side: 34, dark: dark)
                         }
@@ -455,7 +455,7 @@ struct OpenNowRow: View {
                     HStack(spacing: 6) {
                         ForEach(paths, id: \.self) { path in
                             Button { dock.keep(path) } label: {
-                                Image(nsImage: Apps.icon(path)).resizable().frame(width: 26, height: 26)
+                                AppIcon(path: path).frame(width: 26, height: 26)
                                     .overlay(alignment: .bottomTrailing) {
                                         Image(systemName: "plus.circle.fill").font(.system(size: 11)).foregroundStyle(.white, Color.accent)
                                     }
@@ -634,7 +634,7 @@ struct MyDockPage: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 if let path = entry.path {
-                    Image(nsImage: Apps.icon(path)).resizable().frame(width: 28, height: 28)
+                    AppIcon(path: path).frame(width: 28, height: 28)
                     Text(entry.name)
                     if !Apps.exists(path) { Text(L("(not found)")).foregroundColor(.secondary) }
                 } else {
@@ -651,7 +651,7 @@ struct MyDockPage: View {
             if entry.isFolder, openFolder == entry.id {
                 ForEach(entry.apps, id: \.self) { path in
                     HStack {
-                        Image(nsImage: Apps.icon(path)).resizable().frame(width: 20, height: 20)
+                        AppIcon(path: path).frame(width: 20, height: 20)
                         Text(Apps.name(of: path)).font(.callout)
                         Spacer()
                         Button { changeFolder(entry.id) { $0.removeAll { $0 == path } } } label: { Image(systemName: "xmark.circle") }.buttonStyle(.borderless)

@@ -27,6 +27,7 @@ enum SelfTest {
         updates()
         openApps(folder)
         profiles(folder)
+        iconWatch(folder)
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
@@ -82,6 +83,38 @@ enum SelfTest {
     }
 
     /// Only real apps get a tile among the open apps: no "exec" blocks of tools or test copies.
+    /// A new icon on an app (as Ikooniko sets it) is noticed, and the kept icon is forgotten.
+    private static func iconWatch(_ folder: URL) {
+        let watch = IconWatch.shared
+        watch.start()
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        let app = folder.appendingPathComponent("Icons/Some.app/Contents", isDirectory: true)
+        try? FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let path = app.deletingLastPathComponent().path
+        watch.watch([path])
+        check("an app in My Dock is watched", watch.watched == [path])
+        let old = Apps.icon(path), turn = watch.turn
+        let red = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+        _ = NSWorkspace.shared.setIcon(red, forFile: path, options: [])
+        wait(1.2)
+        check("a new icon is noticed once, not for every small change", watch.turn == turn + 1)
+        check("and My Dock shows the new icon", Apps.icon(path) !== old)
+        let before = watch.turn
+        DistributedNotificationCenter.default().postNotificationName(IconWatch.ikooniko, object: nil, userInfo: nil, deliverImmediately: true)
+        for _ in 0..<20 { DistributedNotificationCenter.default().postNotificationName(IconWatch.ikooniko, object: nil, userInfo: nil, deliverImmediately: true) }
+        wait(1.5)
+        check("a message from Ikooniko draws the icons again, once for many", watch.turn == before + 1)
+        _ = NSWorkspace.shared.setIcon(nil, forFile: path, options: [])
+        wait(0.6)
+        let many = Set((0..<(IconWatch.maxWatched + 20)).map { _ in path })
+            .union((0..<(IconWatch.maxWatched + 20)).map { folder.appendingPathComponent("Icons/\($0).app").path })
+        for path in many { try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true) }
+        watch.watch(many)
+        check("never more than \(IconWatch.maxWatched) folders watched", watch.watched.count == IconWatch.maxWatched)
+        watch.watch([])
+        check("apps that left My Dock are not watched anymore", watch.watched.isEmpty)
+    }
+
     private static func openApps(_ folder: URL) {
         let fake = folder.appendingPathComponent("exec.app")
         try? FileManager.default.createDirectory(at: fake, withIntermediateDirectories: true)

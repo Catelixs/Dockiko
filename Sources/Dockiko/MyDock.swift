@@ -152,6 +152,9 @@ enum Apps {
         return icon
     }
 
+    /// Another icon was set somewhere (see `IconWatch`): look again the next time.
+    static func forgetIcons() { icons.removeAll() }
+
     static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
 
     /// Opens an app, or brings it to the front with its windows.
@@ -368,6 +371,7 @@ final class MyDock: ObservableObject {
         })
         // Also needed without My Dock: the search bar can have the Match theme.
         WallpaperColour.shared.start()
+        IconWatch.shared.start()
     }
 
     var options: MyDockSettings { settings.values.myDock }
@@ -478,6 +482,8 @@ final class MyDock: ObservableObject {
             }
         }
         if list != tiles { tiles = list }
+        // Watch the apps it shows, also those inside folders, so a new icon (from Ikooniko) shows at once.
+        IconWatch.shared.watch(Set(list.compactMap(\.path) + o.entries.flatMap(\.apps)))
         place()
     }
 
@@ -814,7 +820,7 @@ struct TileView: View {
 
     @ViewBuilder private func icon(_ side: Double) -> some View {
         if let path = tile.path {
-            Image(nsImage: Apps.icon(path)).resizable().interpolation(.high)
+            AppIcon(path: path)
         } else if let entry = tile.entry {
             FolderIcon(entry: entry, side: side, dark: dark)
         }
@@ -856,7 +862,7 @@ struct FolderIcon: View {
                 } else {
                     LazyVGrid(columns: [GridItem(.fixed(side * 0.34), spacing: side * 0.06), GridItem(.fixed(side * 0.34))], spacing: side * 0.06) {
                         ForEach(apps, id: \.self) { path in
-                            Image(nsImage: Apps.icon(path)).resizable().interpolation(.high).frame(width: side * 0.34, height: side * 0.34)
+                            AppIcon(path: path).frame(width: side * 0.34, height: side * 0.34)
                         }
                     }
                 }
