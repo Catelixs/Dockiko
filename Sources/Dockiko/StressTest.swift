@@ -30,6 +30,13 @@ enum StressTest {
         repeatStep("window open and close", 40) { n in
             if n % 2 == 0 { AppDelegate.shared?.openWindow(tab: AppTab.allCases[n / 2 % 5]) } else { NSApp.windows.first { $0.title == "Dockiko" }?.performClose(nil) }
         }
+        repeatStep("hide by itself on and off", 50) { n in settings.change { $0.myDock.isOn = true; $0.myDock.autoHides = n % 2 == 0 } }
+        repeatStep("open effects", 100) { n in
+            settings.change { $0.myDock.openEffect = OpenEffect.allCases[n % OpenEffect.allCases.count] }
+            MyDock.shared.showOpenEffect()
+        }
+        repeatStep("slide away and back", 60) { n in MyDock.shared.setTucked(n % 2 == 0) }
+        repeatStep("remove match and find it again", 20) { n in n % 2 == 0 ? MyDock.shared.removeMatch() : MyDock.shared.findMatch() }
         repeatStep("language", 20) { n in settings.change { $0.language = n % 2 == 0 ? "nl" : "en" } }
         repeatStep("200 apps in My Dock", 1) { _ in
             let apps = AppIndex.read().prefix(200).map(\.path)

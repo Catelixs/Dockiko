@@ -436,6 +436,7 @@ struct OpenNowRow: View {
 
     var body: some View {
         let kept = Set(entries.compactMap(\.path))
+        let _ = dock.appsChanged
         let open = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
             .compactMap { $0.bundleURL }.filter { $0.pathExtension == "app" && !kept.contains($0.path) }
@@ -556,7 +557,7 @@ struct MyDockPage: View {
             if NSScreen.screens.count > 1 {
                 Picker(L("Screen"), selection: settings.binding(\.myDock.screen)) {
                     Text(L("Main screen")).tag(String?.none)
-                    ForEach(NSScreen.screens, id: \.key) { screen in Text(screen.localizedName).tag(Optional(screen.key)) }
+                    ForEach(NSScreen.screens.filter { !$0.key.isEmpty }, id: \.key) { screen in Text(screen.localizedName).tag(Optional(screen.key)) }
                 }
                 .frame(maxWidth: 420)
             }

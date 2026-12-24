@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 if let first = MyDock.shared.tiles.first(where: { $0.path != nil }) { MyDock.shared.play(effect, on: first.id) }
             }
         }
+        if CommandLine.arguments.contains("--save-settings") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { AppSettings.shared.saveNow() } }
         if CommandLine.arguments.contains("--reveal") { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MyDock.shared.setTucked(false) } }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif

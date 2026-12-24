@@ -90,6 +90,8 @@ struct MyDockSettings: Codable, Equatable {
     var screen: String?
     /// How the real Dock hid before My Dock hid it, to put back.
     var realHidingBefore: RealHiding?
+    /// From a version before 24 Dec 2026 that only kept auto-hide: worked into realHidingBefore at the start.
+    var oldAutohideBefore: Bool?
     /// The look "Find match" made from the wallpaper.
     var match: MatchedLook?
     var followsWallpaper = true
@@ -97,6 +99,8 @@ struct MyDockSettings: Codable, Equatable {
     static let sizes = 32.0...96.0
 
     init() {}
+
+    private enum OldKeys: String, CodingKey { case bounces, realAutohideBefore }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -107,7 +111,11 @@ struct MyDockSettings: Codable, Equatable {
         iconSize = min(max(c.value(.iconSize, d.iconSize), Self.sizes.lowerBound), Self.sizes.upperBound)
         if !iconSize.isFinite { iconSize = d.iconSize }
         magnifies = c.value(.magnifies, d.magnifies)
-        openEffect = c.value(.openEffect, d.openEffect)
+        // Older versions had one switch for bouncing: off stays off.
+        let old = try? decoder.container(keyedBy: OldKeys.self)
+        let oldBounces = old.flatMap { try? $0.decodeIfPresent(Bool.self, forKey: .bounces) }
+        openEffect = c.value(.openEffect, oldBounces == false ? .none : d.openEffect)
+        oldAutohideBefore = c.value(.oldAutohideBefore, nil as Bool?) ?? old.flatMap { try? $0.decodeIfPresent(Bool.self, forKey: .realAutohideBefore) }
         showsRunning = c.value(.showsRunning, d.showsRunning)
         entries = Array(c.value(.entries, d.entries).prefix(200))
         isFilled = c.value(.isFilled, d.isFilled)
@@ -115,6 +123,7 @@ struct MyDockSettings: Codable, Equatable {
         autoHides = c.value(.autoHides, d.autoHides)
         screen = c.value(.screen, d.screen)
         realHidingBefore = c.value(.realHidingBefore, d.realHidingBefore)
+        if realHidingBefore != nil { oldAutohideBefore = nil }
         match = c.value(.match, d.match)
         followsWallpaper = c.value(.followsWallpaper, d.followsWallpaper)
         if theme == .match && match == nil { theme = d.theme }
@@ -331,7 +340,10 @@ final class MyDock: ObservableObject {
         }.store(in: &subscriptions)
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.rebuild() })
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.appsChanged += 1
+                self?.rebuild()
+            })
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.place()
@@ -362,13 +374,17 @@ final class MyDock: ObservableObject {
         if new.isOn && new.hidesRealDock {
             if new.realHidingBefore == nil, !AppInfo.isTest {
                 var before = real.hiding
+                // An older version hid it and only kept auto-hide; the wait was never changed then.
+                if let old = new.oldAutohideBefore { before.autohide = old }
                 // Left hidden by an earlier Dockiko that could not put it back: then "before" is the normal wait.
                 if before.isForMyDock { before = RealHiding(autohide: false, delay: nil) }
-                DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = before } }
+                DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = before; $0.myDock.oldAutohideBefore = nil } }
             }
             changeRealDock(.forMyDock)
-        } else if let before = new.realHidingBefore {
+        } else if new.oldAutohideBefore != nil || new.realHidingBefore != nil {
+            let before = new.realHidingBefore ?? RealHiding(autohide: new.oldAutohideBefore ?? false, delay: AppInfo.isTest ? nil : real.hiding.delay)
             changeRealDock(before)
+            DispatchQueue.main.async { self.settings.change { $0.myDock.oldAutohideBefore = nil } }
             DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = nil } }
         } else {
             changeRealDock(nil)
@@ -453,6 +469,9 @@ final class MyDock: ObservableObject {
     @Published private(set) var tucked = false
     private var edgeWatch: Timer?
     private var leftAt: Date?
+    private var lastCheck = Date()
+    /// Goes up when an app opens or quits, so lists of open apps (like "Open now") look again.
+    @Published private(set) var appsChanged = 0
 
     /// Looks where the mouse is, a few times a second, only while auto-hide is on. No permission needed.
     /// The timer only runs in the default mode: while a menu of My Dock is open it waits, so the Dock stays.
@@ -469,6 +488,10 @@ final class MyDock: ObservableObject {
     }
 
     private func checkMouse() {
+        // The timer waited, for example while a menu of My Dock was open: start counting again, or it would
+        // slide away the moment the menu closes.
+        if Date().timeIntervalSince(lastCheck) > 0.3 { leftAt = nil }
+        lastCheck = Date()
         guard let panel, let screen = Self.screen(for: options.screen) else { return }
         let mouse = NSEvent.mouseLocation, frame = panel.frame, edges = screen.frame
         if tucked {

@@ -115,21 +115,25 @@ struct UIStyle: Equatable {
     }
 
     /// The colour of buttons and chosen things: your own, else the theme's, else the one of macOS.
+    /// Made once per theme: a new colour on every redraw would pile up (SwiftUI keeps each one).
     static func accent(_ prefs: Preferences) -> Color {
-        // The standard theme has the warm orange of Dockiko, so buttons and switches fit the app.
-        guard prefs.uiTheme != .standard else {
-            return Color(nsColor: NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor(calibratedRed: 1.00, green: 0.60, blue: 0.30, alpha: 1)
-                    : NSColor(calibratedRed: 0.90, green: 0.38, blue: 0.16, alpha: 1)
-            })
-        }
+        if let made = accents[prefs.uiTheme] { return made }
         let theme = prefs.uiTheme
-        return Color(nsColor: NSColor(name: nil) { appearance in
+        let colour = Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            // The standard theme has the warm orange of Dockiko, so buttons and switches fit the app.
+            if theme == .standard {
+                return dark ? NSColor(calibratedRed: 1.00, green: 0.60, blue: 0.30, alpha: 1)
+                            : NSColor(calibratedRed: 0.90, green: 0.38, blue: 0.16, alpha: 1)
+            }
             return UIStyle(theme, dark: dark).accent ?? .controlAccentColor
         })
+        accents[theme] = colour
+        return colour
     }
+
+    // Only used from the main thread, by views.
+    nonisolated(unsafe) private static var accents: [UITheme: Color] = [:]
 }
 
 // MARK: - Behind the window's content

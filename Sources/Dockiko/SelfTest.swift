@@ -201,6 +201,14 @@ enum SelfTest {
     }
 
     private static func dockFile() {
+        let old = Data(#"{"isOn":true,"bounces":false,"realAutohideBefore":false,"hidesRealDock":true,"theme":"night","iconSize":60}"#.utf8)
+        let migrated = try? JSONDecoder().decode(MyDockSettings.self, from: old)
+        check("settings of an older version: bouncing off stays off, the old hiding is kept",
+              migrated?.openEffect == OpenEffect.none && migrated?.oldAutohideBefore == false && migrated?.theme == .night && migrated?.iconSize == 60)
+        let newer = Data(#"{"bounces":false,"openEffect":"glow","realAutohideBefore":true,"realHidingBefore":{"autohide":false}}"#.utf8)
+        let both = try? JSONDecoder().decode(MyDockSettings.self, from: newer)
+        check("a newer choice wins over an old one", both?.openEffect == .glow && both?.oldAutohideBefore == nil && both?.realHidingBefore?.autohide == false)
+
         var my = MyDockSettings()
         my.entries = [.app("/System/Applications/Calendar.app"), .folder("Work", ["/System/Applications/Notes.app"])]
         my.theme = .night
@@ -215,6 +223,11 @@ enum SelfTest {
         let odd = Data(#"{"kind":"Dockiko Dock","entries":[{"name":"x","path":"/bin/rm"},{"name":"y","path":"/Applications/Safari.app"}],"theme":"match","iconSize":5000}"#.utf8)
         var oddBack = MyDockSettings()
         if let file = try? DockFile.read(odd) { file.apply(to: &oddBack) }
+        let many = #"{"kind":"Dockiko Dock","entries":["# + Array(repeating: #"{"name":"S","path":"/Applications/Safari.app"}"#, count: 10_000).joined(separator: ",") + "]}"
+        var manyBack = MyDockSettings()
+        let manyStart = Date()
+        if let file = try? DockFile.read(Data(many.utf8)) { file.apply(to: &manyBack) }
+        check("a Dock file with 10,000 apps stops at 200, quickly", manyBack.entries.count == 200 && Date().timeIntervalSince(manyStart) < 1)
         check("only apps come in, odd values stay in range", oddBack.entries.count == 1 && oddBack.entries[0].path == "/Applications/Safari.app"
               && oddBack.theme == .glass && oddBack.iconSize == MyDockSettings.sizes.upperBound)
     }
