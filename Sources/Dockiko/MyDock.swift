@@ -439,6 +439,17 @@ final class MyDock: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: item)
     }
 
+    /// An open app that may get a tile: a real app bundle that still exists, with its own name (bundle ID).
+    /// Tools without one, such as test builds, would only be nameless "exec" blocks; other copies of Dockiko
+    /// (test copies) stay out too, while this Dockiko itself may show.
+    static func isDockApp(path: String, id: String?, ownPath: String = Bundle.main.bundlePath, ownID: String? = Bundle.main.bundleIdentifier) -> Bool {
+        guard path.hasSuffix(".app"), let id, !id.isEmpty else { return false }
+        var folder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &folder), folder.boolValue else { return false }
+        if id == ownID { return path == ownPath && !AppInfo.isTest }
+        return true
+    }
+
     /// The tiles: your apps and folders, then the open apps that are not in it.
     func rebuild() {
         let o = options
@@ -459,8 +470,8 @@ final class MyDock: ObservableObject {
             for app in running {
                 // Only real apps, each once: a tool without an app bundle (like a test build) is no app of the Dock,
                 // and two copies of one app would give two tiles with the same id.
-                guard let url = app.bundleURL, url.pathExtension == "app", !kept.contains(url.path), seen.insert(url.path).inserted,
-                      app.bundleIdentifier != Bundle.main.bundleIdentifier || !AppInfo.isTest else { continue }
+                guard let url = app.bundleURL, Self.isDockApp(path: url.path, id: app.bundleIdentifier),
+                      !kept.contains(url.path), seen.insert(url.path).inserted else { continue }
                 let path = url.path
                 list.append(DockTile(id: "run:" + path, path: path, name: app.localizedName ?? Apps.name(of: path), isRunning: true, lineBefore: first && !list.isEmpty))
                 first = false

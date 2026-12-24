@@ -25,8 +25,20 @@ enum SelfTest {
         match()
         dockFile()
         updates()
+        openApps(folder)
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
+    }
+
+    /// Only real apps get a tile among the open apps: no "exec" blocks of tools or test copies.
+    private static func openApps(_ folder: URL) {
+        let fake = folder.appendingPathComponent("exec.app")
+        try? FileManager.default.createDirectory(at: fake, withIntermediateDirectories: true)
+        check("a real app gets a tile", MyDock.isDockApp(path: "/System/Library/CoreServices/Finder.app", id: "com.apple.finder"))
+        check("a tool without an app bundle does not", !MyDock.isDockApp(path: "/private/tmp/build/debug/exec", id: nil))
+        check("an app bundle without a name (ID) does not", !MyDock.isDockApp(path: fake.path, id: nil))
+        check("an app that is gone does not", !MyDock.isDockApp(path: folder.appendingPathComponent("Gone.app").path, id: "com.example.gone"))
+        check("a test copy of Dockiko does not", !MyDock.isDockApp(path: fake.path, id: "io.github.catelixs.dockiko", ownPath: "/Applications/Dockiko.app", ownID: "io.github.catelixs.dockiko"))
     }
 
     /// Only a real release of Dockiko itself is taken as an update.
