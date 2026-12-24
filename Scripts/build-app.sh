@@ -56,7 +56,7 @@ else
   # The one certificate of the Catelixs family in this Mac's keychain, so macOS remembers permissions across updates.
   OWN="$(security find-identity -p codesigning 2>/dev/null | awk '/"Catelixs Self-Signed"/ { print $2; exit }' || true)"
   if [ -z "$OWN" ]; then echo "Note: no \"Catelixs Self-Signed\" certificate, so ad hoc signed." >&2; fi
-  codesign --force --sign "${OWN:--}" "$APP"
+  codesign --force --options runtime --sign "${OWN:--}" "$APP"
 fi
 codesign --verify --strict "$APP"
 if grep -rqaF "$HOME" "$APP"; then
