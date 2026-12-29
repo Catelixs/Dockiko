@@ -44,6 +44,16 @@ enum StressTest {
             }
         }
         repeatStep("language", 20) { n in settings.change { $0.language = n % 2 == 0 ? "nl" : "en" } }
+        repeatStep("remove and put back 100 times", 100) { n in
+            if n % 2 == 0, let entry = settings.values.myDock.entries.first { MyDock.shared.remove(entry.id) } else { MyDock.shared.undoRemove() }
+        }
+        repeatStep("apps dropped on a folder 50 times", 50) { n in
+            if !settings.values.myDock.entries.contains(where: \.isFolder) { settings.change { $0.myDock.entries.append(.folder("Stress")) } }
+            if let folder = settings.values.myDock.entries.first(where: \.isFolder)?.id {
+                MyDock.shared.drop([URL(fileURLWithPath: "/System/Applications/Chess.app"), URL(fileURLWithPath: "/System/Applications/Maps.app")], into: folder)
+            }
+        }
+        repeatStep("look for full screen 200 times", 200) { _ in MyDock.shared.lookForFullScreen() }
         repeatStep("200 apps in My Dock", 1) { _ in
             let apps = AppIndex.read().prefix(200).map(\.path)
             settings.change { $0.myDock.isOn = true; $0.myDock.entries = apps.map(DockEntry.app) }
@@ -66,6 +76,8 @@ enum StressTest {
                     print("steps: \(steps.count) in \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
                     print("memory: \(first) MB → \(last) MB")
                     print("My Dock tiles: \(MyDock.shared.tiles.count), icon size: \(MyDock.shared.size)")
+                    let folders = settings.values.myDock.entries.filter(\.isFolder)
+                    print("folder apps never twice: \(folders.allSatisfy { Set($0.apps).count == $0.apps.count }), full screen: \(MyDock.shared.inFullScreen)")
                     print("hide the real Dock: \(settings.values.myDock.hidesRealDock), hiding before: \(String(describing: settings.values.myDock.realHidingBefore))")
                     settings.saveNow()
                     let saved = AppSettings(file: settings.file).values
