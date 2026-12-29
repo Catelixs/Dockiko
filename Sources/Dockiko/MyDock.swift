@@ -1012,9 +1012,15 @@ struct FolderIcon: View {
                 if apps.isEmpty {
                     Image(systemName: "folder.fill").font(.system(size: side * 0.42)).foregroundColor(.white.opacity(0.9))
                 } else {
-                    LazyVGrid(columns: [GridItem(.fixed(side * 0.34), spacing: side * 0.06), GridItem(.fixed(side * 0.34))], spacing: side * 0.06) {
-                        ForEach(apps, id: \.self) { path in
-                            AppIcon(path: path).frame(width: side * 0.34, height: side * 0.34)
+                    // A plain grid of at most four: a lazy grid in a small tile drew only the first app.
+                    VStack(spacing: side * 0.06) {
+                        ForEach(0..<(apps.count + 1) / 2, id: \.self) { row in
+                            HStack(spacing: side * 0.06) {
+                                ForEach(apps[(row * 2)..<min(row * 2 + 2, apps.count)], id: \.self) { path in
+                                    AppIcon(path: path).frame(width: side * 0.34, height: side * 0.34)
+                                }
+                            }
+                            .frame(width: side * 0.74, alignment: .leading)
                         }
                     }
                 }
