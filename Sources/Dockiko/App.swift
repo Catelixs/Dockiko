@@ -167,7 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             if !new.setFrameUsingName("Dockiko") { new.center() }
             window = new
         }
-        NSApp.setActivationPolicy(.regular)
+        // A test copy is a bare program without an icon: in the real Dock it would show as a nameless "exec" tile,
+        // one for every test run. It shows its window without ever going into the Dock.
+        if !AppInfo.isTest { NSApp.setActivationPolicy(.regular) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
