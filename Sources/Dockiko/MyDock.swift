@@ -406,7 +406,10 @@ final class MyDock: ObservableObject {
         my.isFilled = true
     }
 
+    private var profileSeen: UUID?
+
     private func update(_ new: MyDockSettings) {
+        forgetRemovedOnSwitch()
         realDockPart(new)
         if new.isOn { show() } else { hide() }
         watchEdge(new.isOn && (new.autoHides || inFullScreen))
@@ -429,7 +432,9 @@ final class MyDock: ObservableObject {
             // Hiding kept by an older version did not know about windows made small: then that stays as it is.
             changeRealDock(new.realHidingBefore?.keepsMinimize == false ? RealHiding(autohide: true, delay: 1000) : .forMyDock)
         } else if new.oldAutohideBefore != nil || new.realHidingBefore != nil {
-            let before = new.realHidingBefore ?? RealHiding(autohide: new.oldAutohideBefore ?? false, delay: AppInfo.isTest ? nil : real.hiding.delay)
+            // The wait read now may be My Dock's own long one: that is never how it was.
+            let before = new.realHidingBefore ?? RealHiding(autohide: new.oldAutohideBefore ?? false,
+                                                            delay: AppInfo.isTest ? nil : real.hiding.delay.flatMap { $0 < 100 ? $0 : nil })
             changeRealDock(before)
             DispatchQueue.main.async { self.settings.change { $0.myDock.oldAutohideBefore = nil; $0.myDock.realHidingBefore = nil } }
         } else if pendingWish?.isForMyDock == true {
@@ -761,8 +766,16 @@ final class MyDock: ObservableObject {
         }
     }
 
+    /// Another profile: what was removed belongs to the one before, so it is not offered here.
+    func forgetRemovedOnSwitch() {
+        let active = settings.values.activeProfile
+        if active != profileSeen { lastRemoved = nil }
+        profileSeen = active
+    }
+
     /// Puts the last removed app or folder back where it was.
     func undoRemove() {
+        forgetRemovedOnSwitch()
         guard let removed = lastRemoved else { return }
         lastRemoved = nil
         settings.change { prefs in

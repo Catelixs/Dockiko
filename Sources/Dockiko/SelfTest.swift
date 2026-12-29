@@ -53,6 +53,12 @@ enum SelfTest {
               && settings.values.myDock.entries[1].apps == ["/System/Applications/Chess.app"] && my.lastRemoved == nil)
         my.drop([URL(fileURLWithPath: "/System/Applications/Chess.app"), URL(fileURLWithPath: "/System/Applications/Maps.app"), URL(fileURLWithPath: "/tmp/a.txt")], into: games.id)
         check("apps dropped on a folder go into it, once, and nothing else", settings.values.myDock.entries[1].apps == ["/System/Applications/Chess.app", "/System/Applications/Maps.app"])
+        my.remove(settings.values.myDock.entries[0].id)
+        settings.change { Profiles.add("Other", in: &$0) }
+        my.undoRemove()
+        check("after switching profile, Put back does not bring the other profile's app", !settings.values.myDock.entries.contains { $0.path == "/System/Applications/Notes.app" })
+        settings.change { $0.profiles = []; $0.activeProfile = nil; $0.myDock.entries.insert(.app("/System/Applications/Notes.app"), at: 0) }
+        my.forgetRemovedOnSwitch()
         my.undoRemove()
         check("putting back twice does nothing more", settings.values.myDock.entries.count == 3)
 
