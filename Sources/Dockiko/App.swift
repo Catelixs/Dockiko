@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         makeMainMenu()
         showStatusItem(settings.values.showsMenuIcon)
+        if settings.lostProfiles { ViewState.shared.message = L("Some profiles could not be read and were left out. A copy of your settings file was kept.") }
         if settings.isDamaged { ViewState.shared.message = L("Your settings could not be read. A copy of the file was kept, and Dockiko started fresh.") }
         if AppInfo.isRunningFromDownload { ViewState.shared.message = L("Tip: drag Dockiko to Applications, so it can open at login and update itself.") }
 

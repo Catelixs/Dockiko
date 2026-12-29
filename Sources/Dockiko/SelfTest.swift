@@ -201,6 +201,27 @@ enum SelfTest {
         busy.change { $0.myDock.iconSize = 77 }
         busy.saveNow()
         check("1000 quick changes: the last one is saved", AppSettings(file: file).values.myDock.iconSize == 77)
+        // A profile with a broken Dock: the good one stays, and a copy of the file is kept.
+        let good = DockProfile(name: "Work", dock: DockFile(MyDockSettings()))
+        let goodJSON = String(data: (try? JSONEncoder().encode([good])) ?? Data(), encoding: .utf8)!.dropFirst().dropLast()
+        try? Data(#"{"profiles":[{"name":"Broken"},"#.utf8 + Data(goodJSON.utf8) + Data("]}".utf8)).write(to: file)
+        let partly = AppSettings(file: file)
+        check("one broken profile never takes the others with it", partly.values.profiles.map(\.name) == ["Work"] && partly.lostProfiles
+              && FileManager.default.fileExists(atPath: folder.appendingPathComponent("settings-damaged-1.json").path))
+        check("all profiles fine: nothing said", !AppSettings(file: { partly.saveNow(); return file }()).lostProfiles)
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("settings-damaged-1.json"))
+
+        // Saving into a folder that cannot be written: said once, not lost silently.
+        let locked = folder.appendingPathComponent("locked", isDirectory: true)
+        try? FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+        let cannot = AppSettings(file: locked.appendingPathComponent("settings.json"))
+        cannot.saveNow()
+        check("a save that fails is noticed", cannot.saveFailed)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path)
+        cannot.saveNow()
+        check("a save that works again is noticed too", !cannot.saveFailed)
+
         try? Data("{ half a file".utf8).write(to: file)
         let damaged = AppSettings(file: file)
         check("a damaged file is kept as a copy", damaged.isDamaged && FileManager.default.fileExists(atPath: folder.appendingPathComponent("settings-damaged-1.json").path))

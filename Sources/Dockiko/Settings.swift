@@ -92,10 +92,17 @@ struct Preferences: Codable, Equatable {
         checksForUpdates = c.value(.checksForUpdates, d.checksForUpdates)
         myDock = c.value(.myDock, d.myDock)
         search = c.value(.search, d.search)
-        profiles = Array(c.value(.profiles, d.profiles).prefix(Profiles.max))
+        // One profile that cannot be read never takes the others with it.
+        profiles = Array(c.value(.profiles, [Lossy<DockProfile>]()).compactMap(\.value).prefix(Profiles.max))
         activeProfile = c.value(.activeProfile, d.activeProfile)
         if let active = activeProfile, !profiles.contains(where: { $0.id == active }) { activeProfile = nil }
     }
+}
+
+/// One item of a list that may be damaged: nil instead of failing the whole list.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 extension KeyedDecodingContainer {
@@ -116,6 +123,10 @@ final class AppSettings: ObservableObject {
     }
     /// The file could not be read; a copy was kept.
     private(set) var isDamaged = false
+    /// Some profiles could not be read and were left out; a copy of the file was kept.
+    private(set) var lostProfiles = false
+    /// The last save failed: said once, not again for every change.
+    private(set) var saveFailed = false
     private(set) var isFirstStart = false
     private var saveItem: DispatchWorkItem?
     let file: URL
@@ -126,6 +137,11 @@ final class AppSettings: ObservableObject {
         if let data = try? Data(contentsOf: file) {
             if let read = try? JSONDecoder().decode(Preferences.self, from: data) {
                 loaded = read
+                let raw = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["profiles"] as? [Any]
+                if min(raw?.count ?? 0, Profiles.max) > read.profiles.count {
+                    lostProfiles = true
+                    Self.keepCopy(of: file)
+                }
             } else {
                 isDamaged = true
                 Self.keepCopy(of: file)
@@ -158,8 +174,14 @@ final class AppSettings: ObservableObject {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(values).write(to: file, options: .atomic)
+            saveFailed = false
         } catch {
             NSLog("Dockiko: settings could not be saved: \(error.localizedDescription)")
+            if !saveFailed {
+                saveFailed = true
+                let text = L("Dockiko could not save your settings, so a change may be gone after a restart. (%@)", error.localizedDescription)
+                DispatchQueue.main.async { ViewState.shared.message = text }
+            }
         }
     }
 

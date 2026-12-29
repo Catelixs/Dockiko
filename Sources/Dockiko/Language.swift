@@ -301,6 +301,8 @@ enum Translations {
         "You have the newest version.": "Je hebt de nieuwste versie.",
         "Your old Dock is back.": "Je oude Dock is terug.",
         "Your real Dock": "Je echte Dock",
+        "Some profiles could not be read and were left out. A copy of your settings file was kept.": "Sommige profielen konden niet worden gelezen en zijn weggelaten. Er is een kopie van je instellingenbestand bewaard.",
+        "Dockiko could not save your settings, so a change may be gone after a restart. (%@)": "Dockiko kon je instellingen niet bewaren, dus een wijziging is na een herstart misschien weg. (%@)",
         "Your settings could not be read. A copy of the file was kept, and Dockiko started fresh.": "Je instellingen konden niet worden gelezen. Er is een kopie van het bestand bewaard, en Dockiko is opnieuw begonnen.",
         "⌘ Space belongs to Spotlight. Dockiko never changes that by itself, but you can do it in three steps:": "⌘ Spatie hoort bij Spotlight. Dockiko verandert dat nooit zelf, maar jij kunt het in drie stappen doen:",
         "⌘ Space only works for Dockiko after you turned it off for Spotlight, see below.": "⌘ Spatie werkt pas voor Dockiko als je hem voor Spotlight hebt uitgezet, zie hieronder.",
