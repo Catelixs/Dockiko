@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 // More ways to make My Dock your own: ready-made looks, "More to change", and the right-click menu on My Dock itself.
 
@@ -123,14 +124,16 @@ struct DockLook: Identifiable, Equatable, Codable {
 struct MyDockBackground: View {
     let my: MyDockSettings
     let corner: Double
+    /// Calm mode: no blur, which costs the most on an older Mac.
+    var calm = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         let blursItself = my.theme == .glass || my.theme == .wallpaper
         ZStack {
             // Colour themes that are see-through get a blur below, so what shows through stays calm.
-            if my.blur && !blursItself && my.opacity < 0.99 { DockBackground.Blur().clipShape(shape) }
-            DockBackground(theme: my.theme, corner: corner, shadow: 0, blur: my.blur, border: 0, own: my.own).opacity(my.opacity)
+            if my.blur && !calm && !blursItself && my.opacity < 0.99 { DockBackground.Blur().clipShape(shape) }
+            DockBackground(theme: my.theme, corner: corner, shadow: 0, blur: my.blur && !calm, border: 0, own: my.own).opacity(my.opacity)
         }
         .overlay(shape.strokeBorder(my.borderColour.map { Color(hex: $0) } ?? .white.opacity(my.theme == .night ? 0.16 : 0.38), lineWidth: my.border))
         .shadow(color: .black.opacity(min(0.25 * my.shadow, 0.6)), radius: 12 * max(my.shadow, 0.5), y: 4 * my.shadow)
@@ -195,6 +198,10 @@ struct LooksCard: View {
                 Button { save() } label: { Label(L("Save this look…"), systemImage: "plus") }
                     .disabled(settings.values.myLooks.count >= DockLook.maxOwn)
                 Spacer()
+                Button { LooksFile.export() } label: { Label(L("Save my looks in a file…"), systemImage: "square.and.arrow.down") }
+                    .disabled(settings.values.myLooks.isEmpty)
+                Button { LooksFile.importLooks() } label: { Label(L("Import looks…"), systemImage: "square.and.arrow.up") }
+                    .disabled(settings.values.myLooks.count >= DockLook.maxOwn)
             }
             Text(settings.values.myLooks.count >= DockLook.maxOwn ? L("At most %@ own looks. Right-click one to remove it.", "\(DockLook.maxOwn)")
                  : L("Keeps the look of My Dock now: theme, colours, shape and effect. Right-click your own look to rename or remove it."))
@@ -219,6 +226,7 @@ struct LooksCard: View {
 /// and in the picture above.
 struct MoreLookCard: View {
     @ObservedObject var settings: AppSettings
+    @ObservedObject private var state = ViewState.shared
     #if DEBUG
     /// Screenshots of a test copy: `--more` opens it.
     @Local private var open = CommandLine.arguments.contains("--more")
@@ -266,6 +274,8 @@ struct MoreLookCard: View {
             Text(L("More to change")).font(.headline)
         }
         .id("more")
+        // "Search the settings" brings you here: then it opens.
+        .onChange(of: state.scrollTo) { target in if target == "more" { open = true } }
         .accessibilityHint(L("See-through, blur, round corners, room between the icons, edge, shadow and marks under open apps."))
     }
 }
@@ -299,9 +309,128 @@ struct DockMenu: View {
         }
         Toggle(L("Names under the icons"), isOn: settings.binding(\.myDock.showsNames))
         Toggle(L("Hide My Dock automatically"), isOn: Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
+        Toggle(L("Lock My Dock"), isOn: settings.binding(\.dockLocked))
         Button(L("Back to the normal look")) { settings.change { DockLook.normalShape(&$0.myDock); $0.myDock.theme = MyDockSettings().theme } }
         Divider()
         Button(L("Turn off My Dock")) { settings.change { $0.myDock.isOn = false } }
         Button(L("Settings for My Dock…")) { AppDelegate.shared?.openWindow(tab: .myDock) }
+    }
+}
+
+/// Choose the icon of a folder: the apps inside, or a symbol on a colour.
+struct FolderIconMenu: View {
+    let entry: DockEntry
+    let change: (String?, UInt32?) -> Void
+
+    var body: some View {
+        // The icon itself, and a small menu next to it: a menu's own label cannot show a drawn icon.
+        HStack(spacing: 6) {
+            FolderIcon(entry: entry, side: 28, dark: false).frame(width: 28, height: 28)
+            menu
+        }
+    }
+
+    private var menu: some View {
+        Menu {
+            Button(L("The apps inside")) { change(nil, nil) }
+            Divider()
+            ForEach(DockEntry.symbols, id: \.self) { symbol in
+                Button { change(symbol, entry.tint) } label: { Label(symbol, systemImage: symbol).labelStyle(.iconOnly) }
+            }
+            if entry.symbol != nil {
+                Divider()
+                Picker(L("Colour"), selection: Binding(get: { entry.tint ?? DockEntry.tints[0] }, set: { change(entry.symbol, $0) })) {
+                    ForEach(Array(DockEntry.tints.enumerated()), id: \.element) { index, tint in
+                        Label { Text(Self.colourNames[index]) } icon: { Image(nsImage: Self.swatch(tint)) }.tag(tint)
+                    }
+                }
+            }
+        } label: {
+            Text(L("Icon"))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(L("Icon of the folder"))
+        .accessibilityLabel(L("Icon of the folder"))
+    }
+
+    static var colourNames: [String] { [L("Orange"), L("Yellow"), L("Green"), L("Blue"), L("Purple"), L("Pink"), L("Grey"), L("Black")] }
+
+    /// A small round colour for the menu.
+    static func swatch(_ hex: UInt32) -> NSImage {
+        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+            NSColor(srgbRed: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, alpha: 1).setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+        return image
+    }
+}
+
+/// Your own looks in a file, to keep or to share. Only looks: no apps, nothing else of the Mac.
+struct LooksFile: Codable {
+    static let kindName = "Dockiko Looks"
+    static let type = UTType(filenameExtension: "dockikolooks", conformingTo: .json) ?? .json
+    static let maxBytes = 1_000_000
+    var kind = Self.kindName
+    var looks: [DockLook]
+
+    init(looks: [DockLook]) { self.looks = looks }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = c.value(.kind, "")
+        looks = c.value(.looks, [Lossy<DockLook>]()).compactMap(\.value)
+    }
+
+    static func read(_ data: Data) -> [DockLook]? {
+        guard data.count <= maxBytes, let file = try? JSONDecoder().decode(LooksFile.self, from: data), file.kind == kindName else { return nil }
+        return file.looks
+    }
+
+    /// Adds looks from a file with new ids and a name, as many as still fit. Gives how many came in.
+    @discardableResult static func merge(_ looks: [DockLook], into prefs: inout Preferences) -> Int {
+        var added = 0
+        for var look in looks where prefs.myLooks.count < DockLook.maxOwn {
+            look.id = UUID().uuidString
+            look.title = String(look.title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(DockLook.maxName))
+            if look.title.isEmpty { look.title = L("Look") }
+            prefs.myLooks.append(look)
+            added += 1
+        }
+        return added
+    }
+
+    static func export() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        panel.nameFieldStringValue = L("My looks") + ".dockikolooks"
+        panel.prompt = L("Save")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(LooksFile(looks: AppSettings.shared.values.myLooks)).write(to: url, options: .atomic)
+            ViewState.shared.message = L("Your looks are saved. Someone else can add them with Import looks.")
+        } catch {
+            ViewState.shared.message = L("Your looks could not be saved there. Try another folder.")
+        }
+    }
+
+    static func importLooks() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [type, .json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = L("Import")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= maxBytes, let data = try? Data(contentsOf: url), let looks = read(data), !looks.isEmpty else {
+            ViewState.shared.message = L("This file holds no looks of Dockiko.")
+            return
+        }
+        var added = 0
+        AppSettings.shared.change { added = merge(looks, into: &$0) }
+        ViewState.shared.message = added == looks.count ? L("%@ looks were added.", "\(added)")
+            : L("%@ of %@ looks were added: there is room for %@ own looks.", "\(added)", "\(looks.count)", "\(DockLook.maxOwn)")
     }
 }

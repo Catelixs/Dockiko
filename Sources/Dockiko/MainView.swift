@@ -8,6 +8,7 @@ struct MainView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var state: ViewState
     @Environment(\.colorScheme) private var scheme
+    @Local private var searchText = ""
 
     var body: some View {
         let style = UIStyle(settings.values, dark: scheme == .dark)
@@ -33,6 +34,7 @@ struct MainView: View {
             }
             if state.tab == .realDock { ApplyBar(dock: RealDock.shared) }
         }
+        .overlay(alignment: .topTrailing) { SettingsSearchResults(state: state, text: $searchText) }
         .background(ThemeBackground(style: style).ignoresSafeArea())
         .tint(Color.accent)
         .frame(minWidth: 760, minHeight: 560)
@@ -54,6 +56,7 @@ struct MainView: View {
                     Button { state.tab = tab } label: {
                         Label(tab.title, systemImage: tab.symbol).labelStyle(.titleAndIcon)
                             .font(.system(size: 13, weight: on ? .semibold : .regular))
+                            .lineLimit(1).fixedSize()
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(Capsule().fill(Color.primary.opacity(on ? 0.12 : 0)))
                             .contentShape(Capsule())
@@ -65,12 +68,39 @@ struct MainView: View {
             .padding(3)
             .background(Capsule().fill(Color.primary.opacity(0.05)))
             Spacer()
+            SettingsSearchField(state: state, text: $searchText)
         }
         .padding(.leading, 84).padding(.trailing, 20).frame(height: 52)
     }
 }
 
 // MARK: - Building blocks
+
+/// An invisible spot that "Search the settings" can scroll to.
+struct Anchor: View {
+    let id: String
+    var body: some View { Color.clear.frame(height: 0).id(id) }
+}
+
+/// Puts one part of the settings back as it was at the first start, after asking.
+struct ResetButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button(L("Put this part back")) {
+                let alert = NSAlert()
+                alert.messageText = L("Put this part back as it was at the start?")
+                alert.informativeText = L("Only the settings in this part change. Your apps, profiles and looks stay.")
+                alert.addButton(withTitle: L("Put back"))
+                alert.addButton(withTitle: L("Cancel"))
+                if alert.runModal() == .alertFirstButtonReturn { action() }
+            }
+            .controlSize(.small)
+        }
+    }
+}
 
 struct Card<Content: View>: View {
     var title: String?
@@ -314,6 +344,7 @@ struct RealDockPage: View {
                  button: L("Show the real Dock again")) { settings.change { $0.myDock.hidesRealDock = false } }
         }
 
+        Anchor(id: "size")
         Card(title: L("Size and place")) {
             SliderRow(title: L("Size of the icons"), value: $dock.draft.size, range: RealDockValues.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(dock.draft.size))")
             SwitchRow(L("Make icons bigger under the mouse"), help: L("Called magnification. The icon under your mouse grows."), $dock.draft.magnifies)
@@ -340,6 +371,7 @@ struct RealDockPage: View {
         }
         .disabled(dock.myDockHides)
         .id("hiding")
+        Anchor(id: "windows")
         Card(title: L("Apps and windows")) {
             SwitchRow(L("Show recent apps"), help: L("Apps you used lately, in an extra part of the Dock."), $dock.draft.showsRecents)
             SwitchRow(L("Bounce when an app opens"), $dock.draft.bouncesOnOpen)
@@ -352,6 +384,7 @@ struct RealDockPage: View {
             }
             .pickerStyle(.segmented)
         }
+        Anchor(id: "spaces")
         Card(title: L("Empty spaces"), subtitle: L("Room between apps, to make groups. A new space comes at the end of your apps; drag it to the right place in the Dock.")) {
             HStack {
                 Group {
@@ -509,9 +542,11 @@ struct MyDockPage: View {
             Toggle("", isOn: Binding(get: { my.isOn }, set: { on in if on { MyDock.shared.turnOn() } else { settings.change { $0.myDock.isOn = false } } }))
                 .toggleStyle(.switch).controlSize(.large).labelsHidden().accessibilityLabel(L("My Dock"))
         }
+        Anchor(id: "looks")
         Card(title: L("Ready-made looks"), subtitle: L("A whole style with one click: theme, shape and effect. Your apps stay as they are.")) {
             LooksCard(settings: settings)
         }
+        Anchor(id: "theme")
         Card(title: L("Theme"), subtitle: L("The search bar gets the same theme.")) {
             HStack(spacing: 12) {
                 ForEach(DockTheme.allCases.filter { $0 != .match || my.match != nil }) { theme in
@@ -567,7 +602,14 @@ struct MyDockPage: View {
             }
             Text(L("Find match looks at the colours of your wallpaper, also a Velieko wallpaper, and makes a theme for My Dock and the search bar. Every click shows another idea."))
                 .font(.caption).foregroundColor(.secondary)
+            ResetButton {
+                settings.change { prefs in
+                    let d = MyDockSettings()
+                    (prefs.myDock.theme, prefs.myDock.own, prefs.myDock.followsWallpaper) = (d.theme, d.own, d.followsWallpaper)
+                }
+            }
         }
+        Anchor(id: "edit")
         Card(title: L("Edit My Dock"), subtitle: L("Drag to change the order. You can also drop apps on My Dock itself.")) {
             DockEditorPreview(settings: settings)
             OpenNowRow(entries: my.entries)
@@ -605,8 +647,12 @@ struct MyDockPage: View {
             }
             Text(L("A Dock file holds your apps, folders and look, to keep or to share. It holds nothing else of your Mac."))
                 .font(.caption).foregroundColor(.secondary)
+            Divider()
+            SwitchRow(L("Lock My Dock"), help: L("Nothing is added, removed or moved by accident on My Dock itself: dropping apps and Remove are off there. Here you can still change everything."),
+                      settings.binding(\.dockLocked))
         }
         ProfilesCard(settings: settings).id("profiles")
+        Anchor(id: "look")
         Card(title: L("Look and feel")) {
             Picker(L("Place on the screen"), selection: settings.binding(\.myDock.edge)) {
                 ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
@@ -643,6 +689,24 @@ struct MyDockPage: View {
                 Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
                      button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
             }
+            HStack(spacing: 12) {
+                Picker(L("Show and hide My Dock with"), selection: settings.binding(\.myDockKey)) {
+                    ForEach(MyDockKey.allCases) { Text($0.title).tag($0) }
+                }
+                .frame(maxWidth: 420)
+                if settings.values.myDockKey != .off && HotKey.myDock.isTaken {
+                    Label(L("Another app already uses this shortcut. Choose another one."), systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.callout)
+                }
+            }
+            ResetButton {
+                settings.change { prefs in
+                    let d = MyDockSettings()
+                    (prefs.myDock.edge, prefs.myDock.iconSize, prefs.myDock.magnifies, prefs.myDock.showsNames) = (d.edge, d.iconSize, d.magnifies, d.showsNames)
+                    (prefs.myDock.openEffect, prefs.myDock.showsRunning, prefs.myDock.autoHides) = (d.openEffect, d.showsRunning, d.autoHides)
+                    (prefs.myDock.everyScreen, prefs.myDock.screen) = (d.everyScreen, d.screen)
+                    prefs.myDockKey = .off
+                }
+            }
             Divider()
             MoreLookCard(settings: settings)
             Text(L("Tip: right-click My Dock itself to change the look, the profile or the size without this window."))
@@ -671,10 +735,14 @@ struct MyDockPage: View {
                     Text(entry.name)
                     if !Apps.exists(path) { Text(L("(not found)")).foregroundColor(.secondary) }
                 } else {
-                    Image(systemName: "folder.fill").font(.system(size: 20)).foregroundColor(Color(hex: 0xF2A23A)).frame(width: 28)
+                    FolderIconMenu(entry: entry) { symbol, tint in
+                        settings.change { prefs in
+                            if let i = prefs.myDock.entries.firstIndex(where: { $0.id == entry.id }) { (prefs.myDock.entries[i].symbol, prefs.myDock.entries[i].tint) = (symbol, tint) }
+                        }
+                    }
                     TextField(L("Name of the folder"), text: Binding(get: { entry.name }, set: { new in rename(entry.id, String(new.prefix(40))) }))
                         .textFieldStyle(.roundedBorder).frame(maxWidth: 200)
-                    Text(L("%@ apps", "\(entry.apps.count)")).foregroundColor(.secondary)
+                    Text(entry.apps.count == 1 ? L("1 app") : L("%@ apps", "\(entry.apps.count)")).foregroundColor(.secondary)
                     Button(openFolder == entry.id ? L("Done") : L("Change")) { openFolder = openFolder == entry.id ? nil : entry.id }
                 }
                 Spacer()
@@ -746,6 +814,7 @@ struct SearchPage: View {
                 Button(L("Try it")) { Search.shared.show() }.disabled(!s.isOn)
             }
         }
+        Anchor(id: "shortcut")
         Card(title: L("Shortcut")) {
             Picker(L("Open the search bar with"), selection: settings.binding(\.search.hotKey)) {
                 ForEach(HotKeyChoice.allCases) { Text($0.title).tag($0) }
@@ -760,20 +829,29 @@ struct SearchPage: View {
             if s.hotKey == .commandSpace {
                 Text(L("⌘ Space only works for Dockiko after you turned it off for Spotlight, see below.")).font(.caption).foregroundColor(.orange)
             }
+            ResetButton {
+                settings.change { prefs in
+                    let d = SearchSettings()
+                    (prefs.search.isOn, prefs.search.hotKey, prefs.search.searchesFiles) = (d.isOn, d.hotKey, d.searchesFiles)
+                }
+            }
         }
         .onAppear { taken = HotKey.shared.isTaken }
         .onChange(of: s.hotKey) { _ in DispatchQueue.main.async { taken = HotKey.shared.isTaken } }
+        Anchor(id: "finds")
         Card(title: L("What it finds")) {
             SwitchRow(L("Files and folders"), help: L("In your home folder, through the index macOS already keeps. Apps, sums and quick actions are always on."), settings.binding(\.search.searchesFiles))
             Text(L("Sums: type for example 12*4+3, 20% or (5+3)/2. Return copies the answer.")).font(.caption).foregroundColor(.secondary)
             Text(L("Quick actions: type \"dock\", or the name of an app of the family such as Velieko or Curviko.")).font(.caption).foregroundColor(.secondary)
             Button(L("Forget the apps I opened lately")) { settings.change { $0.search.recent = [] } }.disabled(s.recent.isEmpty)
         }
+        Anchor(id: "spotlight")
         Card(title: L("And Spotlight itself?"), subtitle: L("macOS does not let other apps change how Spotlight looks: its colours, size and place are fixed. That is why Dockiko has a search bar of its own, with themes and Find match. In System Settings you can choose what Spotlight shows, and which folders it skips.")) {
             Button(L("Open Spotlight settings")) {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Spotlight-Settings.extension") { NSWorkspace.shared.open(url) }
             }
         }
+        Anchor(id: "commandspace")
         Card(title: L("Use ⌘ Space for Dockiko"), subtitle: L("⌘ Space belongs to Spotlight. Dockiko never changes that by itself, but you can do it in three steps:")) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L("1. Open System Settings → Keyboard → Keyboard Shortcuts → Spotlight."))
@@ -800,6 +878,7 @@ struct SettingsPage: View {
     @Local private var loginProblem: String?
 
     var body: some View {
+        Anchor(id: "general")
         Card(title: L("General")) {
             Picker(L("Language"), selection: settings.binding(\.language)) {
                 Text(L("Like the Mac")).tag("system")
@@ -813,7 +892,10 @@ struct SettingsPage: View {
             }))
             if let loginProblem { Text(loginProblem).font(.caption).foregroundColor(.orange) }
             SwitchRow(L("Icon in the menu bar"), help: L("Without it, open Dockiko again to get to this window."), settings.binding(\.showsMenuIcon))
+            SwitchRow(L("Calm mode"), help: L("For older Macs: My Dock and the search bar without animations and without blur. Lighter on the Mac and its battery."),
+                      settings.binding(\.calm))
         }
+        Anchor(id: "style")
         Card(title: L("App style"), subtitle: L("How this window looks: the same nine themes as the other apps of the family. Nuviko can set them all at once.")) {
             AppStylePicker(settings: settings)
             HStack {
@@ -826,7 +908,16 @@ struct SettingsPage: View {
                 }
                 .frame(maxWidth: 300)
             }
+            ResetButton {
+                settings.change { prefs in
+                    let d = Preferences()
+                    (prefs.uiTheme, prefs.uiEffect, prefs.uiAppearance) = (d.uiTheme, d.uiEffect, d.uiAppearance)
+                }
+            }
         }
+        Anchor(id: "backups")
+        BackupsCard()
+        Anchor(id: "updates")
         Card(title: L("Updates")) {
             OfflineNotice(.updates, dutch: settings.isDutch)
             SwitchRow(L("Check once a day"), help: L("Only the question \"what is the newest version?\" goes to GitHub. Nothing about you or your Mac."), settings.binding(\.checksForUpdates))
@@ -838,6 +929,7 @@ struct SettingsPage: View {
                 if let note = updates.note { Text(note).font(.callout).foregroundColor(.secondary) }
             }
         }
+        Anchor(id: "about")
         Card(title: L("About Dockiko")) {
             Text("Dockiko \(AppInfo.version) (\(AppInfo.build)) · " + L("Beta")).font(.callout)
             Text(L("Dockiko is free and part of the Catelixs family. All source code is on GitHub. No account, no tracking, nothing is counted.")).font(.callout).foregroundColor(.secondary)
@@ -930,5 +1022,32 @@ struct ApplyBar: View {
             .overlay(alignment: .top) { Divider() }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+}
+
+/// The daily copies of the settings, to put one back.
+struct BackupsCard: View {
+    @ObservedObject private var settings = AppSettings.shared
+    @Local private var copies: [(date: Date, url: URL)] = []
+
+    var body: some View {
+        Card(title: L("Backups"), subtitle: L("Every day Dockiko keeps a copy of its settings: My Dock, profiles, looks and the search bar. The last %@ days, only on this Mac.", "\(Backups.keep)")) {
+            if copies.isEmpty {
+                Text(L("No copy yet: the first one comes today.")).font(.callout).foregroundColor(.secondary)
+            }
+            ForEach(copies, id: \.url) { copy in
+                HStack {
+                    Image(systemName: "clock.arrow.circlepath").foregroundColor(.secondary)
+                    Text(copy.date.formatted(date: .complete, time: .shortened))
+                    Spacer()
+                    Button(L("Put back…")) { Backups.askRestore(copy.url, date: copy.date) }
+                }
+            }
+            Button(L("Show backups folder")) {
+                try? FileManager.default.createDirectory(at: Backups.folder, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(Backups.folder)
+            }
+        }
+        .onAppear { copies = Backups.list() }
     }
 }

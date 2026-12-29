@@ -30,6 +30,7 @@ enum SelfTest {
         iconWatch(folder)
         myDockLimits()
         customise()
+        smallThings(folder)
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
@@ -570,6 +571,66 @@ enum SelfTest {
         check("on every screen, every screen gets a My Dock", MyDock.shared.screensInUse.count == NSScreen.screens.count)
         settings.change { $0.myDock.everyScreen = false }
         check("otherwise one", MyDock.shared.screensInUse.count == min(1, NSScreen.screens.count))
+    }
+
+    /// Lock, calm mode, folder icons, the My Dock shortcut, looks in a file, backups and searching the settings.
+    private static func smallThings(_ folder: URL) {
+        let settings = AppSettings.shared, my = MyDock.shared, kept = settings.values
+        defer { settings.change { $0 = kept } }
+        settings.change { $0.myDock.entries = [.app("/System/Applications/Notes.app")]; $0.dockLocked = true }
+        my.drop([URL(fileURLWithPath: "/System/Applications/Chess.app")], on: "/System/Applications/Notes.app")
+        check("a locked My Dock keeps no app dropped on it", settings.values.myDock.entries.count == 1 && my.isLocked)
+        settings.change { $0.dockLocked = false; $0.calm = true }
+        my.play(.glow, on: "x")
+        check("calm mode plays no open effect", my.moving == nil)
+        settings.change { $0.calm = false }
+        let odd = #"{"name": "F", "apps": [], "symbol": "../../etc", "tint": 4294967295}"#
+        let entry = try? JSONDecoder().decode(DockEntry.self, from: Data(odd.utf8))
+        check("a folder only gets a known symbol", entry?.symbol == nil && entry?.tint == 0xFFFFFF)
+        var games = DockEntry.folder("Games")
+        (games.symbol, games.tint) = ("gamecontroller.fill", 0x4CD964)
+        let app = try? JSONDecoder().decode(DockEntry.self, from: Data(#"{"name": "A", "path": "/Applications/A.app", "symbol": "star.fill"}"#.utf8))
+        check("an app gets no folder icon", app?.symbol == nil)
+        settings.change { $0.myDock.entries = [games] }
+        var back = MyDockSettings()
+        (try? DockFile.read(DockFile(settings.values.myDock).data()))?.apply(to: &back)
+        check("a folder icon goes along in a Dock file", back.entries.first?.symbol == "gamecontroller.fill" && back.entries.first?.tint == 0x4CD964)
+        let keys = MyDockKey.allCases.compactMap(\.key).map { "\($0.code)-\($0.modifiers)" }
+        check("every My Dock shortcut is different and starts off", Set(keys).count == keys.count && Preferences().myDockKey == .off)
+        // Looks in a file.
+        let look = DockLook.builtIn[2]
+        let data = try? JSONEncoder().encode(LooksFile(looks: [look, look]))
+        check("a looks file comes back", data.flatMap(LooksFile.read)?.count == 2)
+        check("a file that holds no looks is refused", LooksFile.read(Data(#"{"kind": "Dockiko Dock", "looks": []}"#.utf8)) == nil
+              && LooksFile.read(Data(repeating: 32, count: LooksFile.maxBytes + 1)) == nil)
+        var prefs = Preferences()
+        let added = LooksFile.merge(Array(repeating: look, count: 20), into: &prefs)
+        check("imported looks get their own id and stop at \(DockLook.maxOwn)", added == DockLook.maxOwn && Set(prefs.myLooks.map(\.id)).count == DockLook.maxOwn
+              && prefs.myLooks.allSatisfy(\.isOwn))
+        // Backups.
+        let backups = folder.appendingPathComponent("Backups-test"), file = folder.appendingPathComponent("backup-source.json")
+        var saved = Preferences()
+        saved.myDock.theme = .night
+        try? JSONEncoder().encode(saved).write(to: file)
+        let day = 86400.0
+        for n in 0..<10 { Backups.makeIfNeeded(from: file, in: backups, now: Date(timeIntervalSince1970: 1_800_000_000 + Double(n) * day)) }
+        Backups.makeIfNeeded(from: file, in: backups, now: Date(timeIntervalSince1970: 1_800_000_000 + 9 * day + 60))
+        let list = Backups.list(in: backups)
+        check("one backup a day, the last \(Backups.keep) stay", list.count == Backups.keep && list.first?.url.lastPathComponent == Backups.name(for: Date(timeIntervalSince1970: 1_800_000_000 + 9 * day)))
+        try? Data("{broken".utf8).write(to: file)
+        Backups.makeIfNeeded(from: file, in: backups, now: Date(timeIntervalSince1970: 1_800_000_000 + 20 * day))
+        check("a damaged settings file is never kept as a backup", Backups.list(in: backups).count == Backups.keep)
+        var now = Preferences()
+        now.knowsBasics = true
+        now.myDock.realHidingBefore = RealHiding(autohide: false, delay: 0.5)
+        if let old = list.first.flatMap({ Backups.read($0.url) }) { Backups.restore(old, into: &now) }
+        check("putting a backup back keeps how the real Dock was, and the welcome stays seen", now.myDock.theme == .night && now.knowsBasics
+              && now.myDock.realHidingBefore == RealHiding(autohide: false, delay: 0.5))
+        // Searching the settings.
+        check("searching the settings finds the right place", SettingsPlace.find("shadow").first?.id == "more" && SettingsPlace.find("backup").first?.id == "backups"
+              && SettingsPlace.find("hiding").first?.id == "hiding" && SettingsPlace.find("zzzz").isEmpty && SettingsPlace.find("   ").isEmpty)
+        check("every place in the settings is different", Set(SettingsPlace.all.map(\.id)).count == SettingsPlace.all.count)
+        check("a whole page typed in does no harm", SettingsPlace.find(String(repeating: "a", count: 100_000)).isEmpty)
     }
 }
 #endif

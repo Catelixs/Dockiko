@@ -46,8 +46,16 @@ final class ViewState: ObservableObject {
     static let shared = ViewState()
     @Published var tab = AppTab.home
     @Published var message: String?
-    /// Only for screenshots in a debug build: a card to scroll to.
+    /// A card to scroll to: from "Search the settings" (and screenshots in a debug build).
     @Published var scrollTo: String?
+
+    /// Goes to a page and a card on it. Again the same card scrolls again.
+    func show(_ tab: AppTab, at anchor: String?) {
+        self.tab = tab
+        scrollTo = nil
+        guard let anchor else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.scrollTo = anchor }
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
@@ -56,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var window: NSWindow?
     private var subscriptions = Set<AnyCancellable>()
     private let settings = AppSettings.shared
+
+    private var backupTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.shared = self
@@ -74,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         MyDock.shared.start()
         Search.shared.start()
+        // A copy of the settings each day; a Mac that stays on gets one every new day too.
+        Backups.makeIfNeeded(from: settings.file)
+        backupTimer = Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { _ in Backups.makeIfNeeded(from: AppSettings.shared.file) }
+        backupTimer?.tolerance = 600
         // Nuviko can see Dockiko and give it the same style as the other apps.
         NuvikoLink.start(isOn: !AppInfo.isTest, theme: { AppSettings.shared.values.uiTheme.rawValue }) { name in
             guard let theme = UITheme(rawValue: name) else { return false }

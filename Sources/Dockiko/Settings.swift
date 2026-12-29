@@ -79,6 +79,12 @@ struct Preferences: Codable, Equatable {
     var activeProfile: UUID?
     /// Looks you saved yourself, next to the ready-made ones.
     var myLooks: [DockLook] = []
+    /// Calm: no animations and no blur, for older Macs.
+    var calm = false
+    /// My Dock is locked: nothing is added, removed or moved by accident from the bar itself.
+    var dockLocked = false
+    /// A shortcut that shows and hides My Dock.
+    var myDockKey = MyDockKey.off
 
     init() {}
 
@@ -99,6 +105,9 @@ struct Preferences: Codable, Equatable {
         activeProfile = c.value(.activeProfile, d.activeProfile)
         if let active = activeProfile, !profiles.contains(where: { $0.id == active }) { activeProfile = nil }
         myLooks = Array(c.value(.myLooks, [Lossy<DockLook>]()).compactMap(\.value).prefix(DockLook.maxOwn))
+        calm = c.value(.calm, d.calm)
+        dockLocked = c.value(.dockLocked, d.dockLocked)
+        myDockKey = c.value(.myDockKey, d.myDockKey)
     }
 }
 
@@ -222,5 +231,74 @@ enum LoginItem {
         } catch {
             return L("Opening at login could not be changed: %@", error.localizedDescription)
         }
+    }
+}
+
+/// A copy of the settings every day, the last few days, only on this Mac. A change you regret can be put back.
+enum Backups {
+    static let keep = 7
+    static var folder: URL { AppInfo.home.appendingPathComponent("Backups", isDirectory: true) }
+
+    static func name(for date: Date) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd"
+        return "settings-\(format.string(from: date)).json"
+    }
+
+    /// Today's copy, when there is none yet. Only a file that can be read: a damaged one is never kept as a backup.
+    static func makeIfNeeded(from file: URL, in folder: URL = folder, now: Date = Date()) {
+        let target = folder.appendingPathComponent(name(for: now))
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard !FileManager.default.fileExists(atPath: target.path), size > 0, size <= AppSettings.maxBytes,
+              let data = try? Data(contentsOf: file), (try? JSONDecoder().decode(Preferences.self, from: data)) != nil else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: target, options: .atomic)
+        tidy(folder)
+    }
+
+    /// Only the newest few stay.
+    static func tidy(_ folder: URL = folder) {
+        for old in list(in: folder).dropFirst(keep) { try? FileManager.default.removeItem(at: old.url) }
+    }
+
+    /// The copies, newest first, with the day they were made.
+    static func list(in folder: URL = folder) -> [(date: Date, url: URL)] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { $0.lastPathComponent.hasPrefix("settings-") && $0.pathExtension == "json" }
+            .map { (date: (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast, url: $0) }
+            .sorted { $0.url.lastPathComponent > $1.url.lastPathComponent }
+    }
+
+    /// The settings of a copy, or nil when it cannot be read.
+    static func read(_ url: URL) -> Preferences? {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size <= AppSettings.maxBytes, let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Preferences.self, from: data)
+    }
+
+    /// The copy in the place of the settings of now. How the real Dock was before My Dock hid it is never taken
+    /// from the copy: only the settings of now know that, so the real Dock always comes back as it really was.
+    static func restore(_ old: Preferences, into prefs: inout Preferences) {
+        let (knows, before, oldBefore) = (prefs.knowsBasics, prefs.myDock.realHidingBefore, prefs.myDock.oldAutohideBefore)
+        prefs = old
+        prefs.knowsBasics = knows
+        (prefs.myDock.realHidingBefore, prefs.myDock.oldAutohideBefore) = (before, oldBefore)
+    }
+
+    /// Puts a copy back after asking. Whether the welcome was seen stays as it is now.
+    static func askRestore(_ url: URL, date: Date) {
+        let alert = NSAlert()
+        alert.messageText = L("Put back the settings of %@?", date.formatted(date: .long, time: .omitted))
+        alert.informativeText = L("Your settings of now are replaced: My Dock, profiles, looks and the search bar. Settings of the real Dock stay as they are.")
+        alert.addButton(withTitle: L("Put back"))
+        alert.addButton(withTitle: L("Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard let old = read(url) else {
+            ViewState.shared.message = L("This copy could not be read.")
+            return
+        }
+        AppSettings.shared.change { restore(old, into: &$0) }
+        ViewState.shared.message = L("Your settings of %@ are back.", date.formatted(date: .long, time: .omitted))
     }
 }

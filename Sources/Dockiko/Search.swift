@@ -46,29 +46,67 @@ struct SearchSettings: Codable, Equatable {
     }
 }
 
-/// One shortcut for the whole Mac, through the Carbon function that needs no extra permission.
+/// A shortcut that shows and hides My Dock. Off at the start: Dockiko never takes a key you did not choose.
+enum MyDockKey: String, Codable, CaseIterable, Identifiable {
+    case off, controlOptionD, controlOptionM, controlOptionCommandD
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: return L("Off")
+        case .controlOptionD: return "⌃⌥D"
+        case .controlOptionM: return "⌃⌥M"
+        case .controlOptionCommandD: return "⌃⌥⌘D"
+        }
+    }
+    /// The key and the modifiers; nil when off.
+    var key: (code: UInt32, modifiers: UInt32)? {
+        switch self {
+        case .off: return nil
+        case .controlOptionD: return (UInt32(kVK_ANSI_D), UInt32(controlKey | optionKey))
+        case .controlOptionM: return (UInt32(kVK_ANSI_M), UInt32(controlKey | optionKey))
+        case .controlOptionCommandD: return (UInt32(kVK_ANSI_D), UInt32(controlKey | optionKey | cmdKey))
+        }
+    }
+}
+
+/// A shortcut for the whole Mac, through the Carbon function that needs no extra permission.
+/// `shared` opens the search bar; `myDock` shows and hides My Dock.
 final class HotKey {
-    static let shared = HotKey()
+    static let shared = HotKey(id: 1)
+    static let myDock = HotKey(id: 2)
     var action: () -> Void = {}
+    private let id: UInt32
     private var ref: EventHotKeyRef?
-    private var handler: EventHandlerRef?
+    private static var handler: EventHandlerRef?
+    private static var all: [UInt32: HotKey] = [:]
     /// The shortcut could not be registered: another app has it.
     private(set) var isTaken = false
 
+    private init(id: UInt32) { self.id = id }
+
     @discardableResult func register(_ choice: HotKeyChoice?) -> Bool {
+        register(choice.map { (UInt32(kVK_Space), $0.modifiers) })
+    }
+
+    @discardableResult func register(_ key: (code: UInt32, modifiers: UInt32)?) -> Bool {
         if let ref { UnregisterEventHotKey(ref) }
         ref = nil
         isTaken = false
-        guard let choice else { return true }
-        if handler == nil {
+        Self.all[id] = self
+        guard let key else { return true }
+        if Self.handler == nil {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                DispatchQueue.main.async { HotKey.shared.action() }
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                var pressed = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                  MemoryLayout<EventHotKeyID>.size, nil, &pressed)
+                let which = pressed.id
+                DispatchQueue.main.async { HotKey.all[which]?.action() }
                 return noErr
-            }, 1, &spec, nil, &handler)
+            }, 1, &spec, nil, &Self.handler)
         }
-        let id = EventHotKeyID(signature: OSType(0x444B_4B4F), id: 1)
-        let status = RegisterEventHotKey(UInt32(kVK_Space), choice.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        let hotKeyID = EventHotKeyID(signature: OSType(0x444B_4B4F), id: id)
+        let status = RegisterEventHotKey(key.code, key.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         isTaken = status != noErr
         return !isTaken
     }
@@ -630,7 +668,7 @@ struct SearchView: View {
                 }
                 field(ink: ink)
             }
-            .background(DockBackground(theme: theme, corner: 22))
+            .background(DockBackground(theme: theme, corner: 22, blur: !settings.values.calm))
             .padding(18)
             .offset(y: search.appearing ? 0 : 26)
             .opacity(search.appearing ? 1 : 0)

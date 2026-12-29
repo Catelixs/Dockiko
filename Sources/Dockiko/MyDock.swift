@@ -69,6 +69,14 @@ struct DockEntry: Codable, Identifiable, Equatable {
     var apps: [String] = []
     /// Room between apps; nil for an app or a folder.
     var space: SpaceKind?
+    /// A folder's own icon: a symbol on a colour. Nil: the apps inside show.
+    var symbol: String?
+    var tint: UInt32?
+
+    /// The symbols a folder can get (only these, so a file can never ask for something odd).
+    static let symbols = ["star.fill", "briefcase.fill", "gamecontroller.fill", "paintbrush.fill", "music.note", "hammer.fill",
+                          "book.fill", "heart.fill", "globe", "camera.fill", "chevron.left.forwardslash.chevron.right", "folder.fill"]
+    static let tints: [UInt32] = [0xFF8A3D, 0xFFC83D, 0x4CD964, 0x2FB8FF, 0x5856D6, 0xFF5AA5, 0x8E8E93, 0x1C1C1E]
 
     var isFolder: Bool { path == nil && space == nil }
     /// What to call it in a list or a menu.
@@ -89,8 +97,11 @@ struct DockEntry: Codable, Identifiable, Equatable {
         path = c.value(.path, nil as String?)
         apps = Array(c.value(.apps, [String]()).prefix(200))
         space = c.value(.space, nil as SpaceKind?)
+        symbol = c.value(.symbol, nil as String?).flatMap { Self.symbols.contains($0) ? $0 : nil }
+        tint = c.value(.tint, nil as UInt32?).map { $0 & 0xFFFFFF }
         // A space is only room (a label only has its name): never an app or a folder at the same time.
         if let space { (path, apps) = (nil, []); if space != .label { name = "" } else { name = String(name.prefix(30)) } }
+        if !isFolder { (symbol, tint) = (nil, nil) }
     }
 }
 
@@ -477,6 +488,11 @@ final class MyDock: ObservableObject {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.lookForFullScreen() }
             })
         }
+        // The shortcut for My Dock: only one you chose, never in a test copy.
+        HotKey.myDock.action = { [weak self] in self?.toggle() }
+        settings.$values.map(\.myDockKey).removeDuplicates().receive(on: DispatchQueue.main).sink { key in
+            if !AppInfo.isTest { HotKey.myDock.register(key.key) }
+        }.store(in: &subscriptions)
         // Also needed without My Dock: the search bar can have the Match theme.
         WallpaperColour.shared.start()
         IconWatch.shared.start()
@@ -491,6 +507,16 @@ final class MyDock: ObservableObject {
             prefs.myDock.isOn = true
         }
     }
+
+    /// The shortcut: My Dock on when it is off, off when it is on.
+    func toggle() {
+        if options.isOn { settings.change { $0.myDock.isOn = false } } else { turnOn() }
+    }
+
+    /// Calm mode: no animations and no blur.
+    var isCalm: Bool { settings.values.calm }
+    /// Locked: the bar itself adds, removes and moves nothing.
+    var isLocked: Bool { settings.values.dockLocked }
 
     /// "Start again": the apps of the real Dock once more; on or off stays as it is.
     func startAgain() {
@@ -730,7 +756,7 @@ final class MyDock: ObservableObject {
         if on { hovered = nil }
         // Away: clicks go through to what is behind it.
         panels.values.forEach { $0.ignoresMouseEvents = on }
-        let motion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let motion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || isCalm
         withAnimation(motion ? nil : on ? .easeIn(duration: 0.22) : .spring(response: 0.3, dampingFraction: 0.82)) { tucked = on }
     }
 
@@ -846,6 +872,7 @@ final class MyDock: ObservableObject {
     /// Plays an open effect on one icon, step by step. A new one stops the one before.
     func play(_ effect: OpenEffect, on id: String) {
         if effect.moves && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
+        if isCalm { return }
         let steps: [(TileMotion, Animation, Double)]
         let rest = TileMotion()
         switch effect {
@@ -977,7 +1004,7 @@ final class MyDock: ObservableObject {
     func drop(_ urls: [URL], on path: String) {
         let apps = urls.filter { $0.pathExtension == "app" }
         let files = urls.filter { $0.pathExtension != "app" && $0.isFileURL }
-        if !apps.isEmpty { add(apps) }
+        if !apps.isEmpty && !isLocked { add(apps) }
         guard !files.isEmpty else { return }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
@@ -1053,14 +1080,15 @@ struct DockBar: View {
         .padding(vertical ? .vertical : .horizontal, size * 0.25)
         .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, pad)
         .background(alignment: alignment) {
-            MyDockBackground(my: o, corner: min(size * 0.38 * o.roundness, thickness / 2))
+            MyDockBackground(my: o, corner: min(size * 0.38 * o.roundness, thickness / 2), calm: settings.values.calm)
                 .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)
                 .contentShape(Rectangle())
                 // Right-click on the bar itself, between the icons.
                 .contextMenu { DockMenu(settings: settings) }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.75), value: dock.hovered)
+        .animation(reduceMotion || settings.values.calm ? nil : .spring(response: 0.25, dampingFraction: 0.75), value: dock.hovered)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard !settings.values.dockLocked else { return false }
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     if let url { DispatchQueue.main.async { dock.add([url]) } }
@@ -1116,8 +1144,8 @@ struct SpaceView: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
-            if let removed = dock.lastRemoved {
+            if let entry = tile.entry, !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
+            if let removed = dock.lastRemoved, !dock.isLocked {
                 Button(L("Put back “%@”", removed.entry.title)) { dock.undoRemove() }
             }
             Divider()
@@ -1189,7 +1217,7 @@ struct TileView: View {
             })) { providers in
                 if let path = tile.path {
                     Self.urls(from: providers) { dock.drop($0, on: path) }
-                } else if let folder = tile.entry?.id {
+                } else if let folder = tile.entry?.id, !dock.isLocked {
                     Self.urls(from: providers) { dock.drop($0, into: folder) }
                 }
                 return true
@@ -1244,14 +1272,16 @@ struct TileView: View {
             if tile.isRunning, let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == path }) {
                 Button(L("Quit")) { app.terminate() }
             }
-            Divider()
-            if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
-            else { Button(L("Keep in My Dock")) { dock.keep(path) } }
+            if !dock.isLocked {
+                Divider()
+                if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
+                else { Button(L("Keep in My Dock")) { dock.keep(path) } }
+            }
         } else if let entry = tile.entry {
             Button(L("Open folder")) { dock.showFolder(entry) }
-            Button(L("Remove from My Dock")) { dock.remove(entry.id) }
+            if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
         }
-        if let removed = dock.lastRemoved {
+        if let removed = dock.lastRemoved, !dock.isLocked {
             Button(L("Put back “%@”", removed.entry.title)) { dock.undoRemove() }
         }
         Divider()
@@ -1266,8 +1296,22 @@ struct FolderIcon: View {
     let dark: Bool
 
     var body: some View {
+        if let symbol = entry.symbol {
+            // An icon of its own: a symbol on a colour.
+            let colour = Color(hex: entry.tint ?? 0xFF8A3D)
+            RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+                .fill(LinearGradient(colors: [colour.opacity(0.85), colour], startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous).strokeBorder(.white.opacity(0.45), lineWidth: 1))
+                .overlay(Image(systemName: symbol).font(.system(size: side * 0.42, weight: .semibold)).foregroundColor(.white))
+                .padding(side * 0.06)
+        } else {
+            appsInside
+        }
+    }
+
+    private var appsInside: some View {
         let apps = Array(entry.apps.filter(Apps.exists).prefix(4))
-        RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+        return RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
             .fill((dark ? Color.white : Color.white).opacity(dark ? 0.16 : 0.42))
             .overlay(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 1))
             .overlay {
