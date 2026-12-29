@@ -169,7 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         // A test copy is a bare program without an icon: in the real Dock it would show as a nameless "exec" tile,
         // one for every test run. It shows its window without ever going into the Dock.
-        if !AppInfo.isTest { NSApp.setActivationPolicy(.regular) }
+        // Also a bare program started without DOCKIKO_HOME (not inside Dockiko.app) stays out of the Dock.
+        if !AppInfo.isTest, Bundle.main.bundlePath.hasSuffix(".app") { NSApp.setActivationPolicy(.regular) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
