@@ -16,6 +16,7 @@ struct DockFile: Codable, Equatable {
     var edge: DockEdge
     var iconSize: Double
     var magnifies: Bool
+    var hover: HoverEffect
     var openEffect: OpenEffect
     var showsRunning: Bool
     var match: MatchedLook?
@@ -34,7 +35,7 @@ struct DockFile: Codable, Equatable {
     init(_ my: MyDockSettings) {
         (own, autoHides) = (my.own, my.autoHides)
         (opacity, roundness, spacing, dots, shadow, showsNames) = (my.opacity, my.roundness, my.spacing, my.dots, my.shadow, my.showsNames)
-        (blur, border, borderColour) = (my.blur, my.border, my.borderColour)
+        (blur, border, borderColour, hover) = (my.blur, my.border, my.borderColour, my.hover)
         (entries, theme, edge, iconSize, magnifies, openEffect, showsRunning, match) =
             (my.entries, my.theme, my.edge, my.iconSize, my.magnifies, my.openEffect, my.showsRunning, my.match)
     }
@@ -49,6 +50,8 @@ struct DockFile: Codable, Equatable {
         edge = c.value(.edge, d.edge)
         iconSize = c.value(.iconSize, d.iconSize)
         magnifies = c.value(.magnifies, d.magnifies)
+        hover = c.value(.hover, d.hover)
+        if hover == .none { hover = d.hover }
         openEffect = c.value(.openEffect, d.openEffect)
         showsRunning = c.value(.showsRunning, d.showsRunning)
         match = c.value(.match, nil as MatchedLook?)
@@ -83,8 +86,12 @@ struct DockFile: Codable, Equatable {
     func apply(to my: inout MyDockSettings) {
         func isApp(_ path: String) -> Bool { path.hasPrefix("/") && path.hasSuffix(".app") }
         // Each app once: twice the same app would give two tiles with one name, and removing one removed both.
-        var seen = Set<String>()
+        var seen = Set<String>(), hasTrash = false
         my.entries = entries.compactMap { entry -> DockEntry? in
+            if entry.isTrash {
+                defer { hasTrash = true }
+                return hasTrash ? nil : .trash
+            }
             if let place = entry.place { return Places.clean(place).map(DockEntry.place) }
             if let space = entry.space { return .spacer(space, String(entry.name.prefix(30))) }
             if let path = entry.path {
@@ -98,6 +105,7 @@ struct DockFile: Codable, Equatable {
         my.edge = edge
         my.iconSize = iconSize.isFinite ? min(max(iconSize, MyDockSettings.sizes.lowerBound), MyDockSettings.sizes.upperBound) : my.iconSize
         my.magnifies = magnifies
+        my.hover = hover
         my.openEffect = openEffect
         my.showsRunning = showsRunning
         my.match = match

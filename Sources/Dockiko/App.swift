@@ -48,6 +48,13 @@ final class ViewState: ObservableObject {
     @Published var message: String?
     /// A card to scroll to: from "Search the settings" (and screenshots in a debug build).
     @Published var scrollTo: String?
+    /// "Tidy up my Dock" is open.
+    #if DEBUG
+    /// Screenshots of a test copy: `--tidy` opens it.
+    @Published var showsTidy = CommandLine.arguments.contains("--tidy")
+    #else
+    @Published var showsTidy = false
+    #endif
 
     /// Goes to a page and a card on it. Again the same card scrolls again.
     func show(_ tab: AppTab, at anchor: String?) {

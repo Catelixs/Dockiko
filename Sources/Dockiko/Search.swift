@@ -237,7 +237,7 @@ enum ResultKind: Int, Comparable {
 }
 
 enum QuickAction: String {
-    case toggleMyDock, openSettings, openRealDock, openApp, useProfile
+    case toggleMyDock, openSettings, openRealDock, openApp, useProfile, tidyMyDock
 }
 
 struct SearchResult: Identifiable, Equatable {
@@ -520,6 +520,9 @@ final class Search: ObservableObject {
             list.append(SearchResult(id: "prof:" + profile.id.uuidString, kind: .action, title: L("Use profile %@", profile.name), subtitle: L("My Dock"),
                                      path: profile.id.uuidString, symbol: "rectangle.stack", action: .useProfile))
         }
+        if !q.isEmpty, !s.dockLocked, matches([L("Tidy up my Dock"), "tidy", "order", "sort", "clean", "opruimen", "ordenen", "ordineer", "sorteer", "netjes"]) {
+            list.append(SearchResult(id: "act:tidy", kind: .action, title: L("Tidy up my Dock"), subtitle: L("My Dock"), symbol: "wand.and.stars", action: .tidyMyDock))
+        }
         if matches([L("Settings of the real Dock"), "dock", "size", "grootte", "hide", "verbergen"]) {
             list.append(SearchResult(id: "act:real", kind: .action, title: L("Settings of the real Dock"), subtitle: "Dockiko", symbol: "slider.horizontal.3", action: .openRealDock))
         }
@@ -590,6 +593,7 @@ final class Search: ObservableObject {
                 if settings.values.myDock.isOn { settings.change { $0.myDock.isOn = false } } else { MyDock.shared.turnOn() }
             case .openSettings: AppDelegate.shared?.openWindow(tab: .home)
             case .openRealDock: AppDelegate.shared?.openWindow(tab: .realDock)
+            case .tidyMyDock: MyDock.showTidy()
             case .openApp: if let path = result.path { Apps.open(path) }
             case .useProfile:
                 if let text = result.path, let id = UUID(uuidString: text) { settings.change { Profiles.use(id, in: &$0) } }

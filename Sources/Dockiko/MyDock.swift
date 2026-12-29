@@ -71,16 +71,23 @@ struct DockEntry: Codable, Identifiable, Equatable {
     var space: SpaceKind?
     /// A folder of the Mac, such as Downloads: its files show in a menu. Nil for anything else.
     var place: String?
+    /// The Trash, as in the real Dock, but here it can go anywhere.
+    var isTrash = false
 
-    var isFolder: Bool { path == nil && space == nil && place == nil }
+    var isFolder: Bool { path == nil && space == nil && place == nil && !isTrash }
     /// What to call it in a list or a menu.
-    var title: String { space == .label ? (name.isEmpty ? L("Label") : name) : space?.title ?? name }
+    var title: String { isTrash ? L("Trash") : space == .label ? (name.isEmpty ? L("Label") : name) : space?.title ?? name }
 
     static func app(_ path: String) -> DockEntry { DockEntry(name: Apps.name(of: path), path: path) }
     static func folder(_ name: String, _ apps: [String] = []) -> DockEntry { DockEntry(name: name, path: nil, apps: apps) }
     static func place(_ folder: String) -> DockEntry {
         var entry = DockEntry(name: FileManager.default.displayName(atPath: folder), path: nil)
         entry.place = folder
+        return entry
+    }
+    static var trash: DockEntry {
+        var entry = DockEntry(name: "", path: nil)
+        entry.isTrash = true
         return entry
     }
     static func spacer(_ kind: SpaceKind, _ name: String = "") -> DockEntry { DockEntry(name: kind == .label ? name : "", path: nil, space: kind) }
@@ -97,6 +104,8 @@ struct DockEntry: Codable, Identifiable, Equatable {
         apps = Array(c.value(.apps, [String]()).prefix(200))
         space = c.value(.space, nil as SpaceKind?)
         place = c.value(.place, nil as String?).flatMap(Places.clean)
+        isTrash = c.value(.isTrash, false)
+        if isTrash { (name, path, apps, space, place) = ("", nil, [], nil, nil) }
         if place != nil { (path, apps, space) = (nil, [], nil) }
         // A space is only room (a label only has its name): never an app or a folder at the same time.
         if let space { (path, apps) = (nil, []); if space != .label { name = "" } else { name = String(name.prefix(30)) } }
@@ -105,13 +114,46 @@ struct DockEntry: Codable, Identifiable, Equatable {
 
 /// How an open app is marked under its icon.
 enum DotStyle: String, Codable, CaseIterable, Identifiable {
-    case dot, line, none
+    case glow, spark, heart, rainbow, trio, dot, line, none
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .glow: return L("Soft light")
+        case .spark: return L("Sparkle")
+        case .heart: return L("Heart")
+        case .rainbow: return L("Rainbow")
+        case .trio: return L("Three dots")
         case .dot: return L("Dot")
         case .line: return L("Line")
         case .none: return L("None")
+        }
+    }
+}
+
+/// What an icon does while the mouse is over it.
+enum HoverEffect: String, Codable, CaseIterable, Identifiable {
+    case magnify, rise, wave, tilt, glow, none
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .magnify: return L("Bigger")
+        case .rise: return L("Rise")
+        case .wave: return L("Wave")
+        case .tilt: return L("Tilt")
+        case .glow: return L("Light up")
+        case .none: return L("Nothing")
+        }
+    }
+
+    /// How the icon at `distance` places from the one under the mouse looks; the scale changes the room it takes.
+    func pose(distance d: Double) -> (scale: Double, motion: TileMotion) {
+        switch self {
+        case .magnify: return (1 + 0.55 * max(0, 1 - d / 2.2), TileMotion())
+        case .rise: return (1, TileMotion(lift: d == 0 ? 0.32 : d == 1 ? 0.08 : 0))
+        case .wave: return (1, TileMotion(lift: d < 3 ? 0.38 * cos(d * .pi / 6) : 0, scale: d == 0 ? 1.08 : 1))
+        case .tilt: return (1, d == 0 ? TileMotion(scale: 1.14, angle: -9) : TileMotion())
+        case .glow: return (1, d == 0 ? TileMotion(scale: 1.1, glow: 1) : TileMotion())
+        case .none: return (1, TileMotion())
         }
     }
 }
@@ -123,7 +165,9 @@ struct MyDockSettings: Codable, Equatable {
     var edge = DockEdge.bottom
     var theme = DockTheme.sun
     var iconSize = 48.0
+    /// Something happens to the icon under the mouse; what is `hover`.
     var magnifies = true
+    var hover = HoverEffect.magnify
     var openEffect = OpenEffect.bounce
     var showsRunning = true
     var entries: [DockEntry] = []
@@ -150,7 +194,7 @@ struct MyDockSettings: Codable, Equatable {
     var roundness = 1.0
     /// Room between the icons, as a part of their size.
     var spacing = 0.18
-    var dots = DotStyle.dot
+    var dots = DotStyle.glow
     /// How strong the shadow under the bar is: 0 none, 1 as before.
     var shadow = 1.0
     /// Blurs what is behind the bar, seen where the bar is see-through.
@@ -187,6 +231,8 @@ struct MyDockSettings: Codable, Equatable {
         iconSize = min(max(c.value(.iconSize, d.iconSize), Self.sizes.lowerBound), Self.sizes.upperBound)
         if !iconSize.isFinite { iconSize = d.iconSize }
         magnifies = c.value(.magnifies, d.magnifies)
+        hover = c.value(.hover, d.hover)
+        if hover == .none { (hover, magnifies) = (d.hover, false) }
         // Older versions had one switch for bouncing: off stays off.
         let old = try? decoder.container(keyedBy: OldKeys.self)
         let oldBounces = old.flatMap { try? $0.decodeIfPresent(Bool.self, forKey: .bounces) }
@@ -214,6 +260,24 @@ struct MyDockSettings: Codable, Equatable {
         showsNames = c.value(.showsNames, d.showsNames)
         everyScreen = c.value(.everyScreen, d.everyScreen)
         if theme == .match && match == nil { theme = d.theme }
+    }
+
+    /// What happens under the mouse, with Nothing when it is off.
+    var underMouse: HoverEffect {
+        get { magnifies ? hover : .none }
+        set { if newValue == .none { magnifies = false } else { (magnifies, hover) = (true, newValue) } }
+    }
+
+    /// A colour that goes with the theme, for the marks under open apps.
+    var accent: UInt32 {
+        switch theme {
+        case .sun: return 0xFF7A2F
+        case .glass: return 0x3D9BFF
+        case .night: return 0xB9A8FF
+        case .wallpaper: return 0xFFC83D
+        case .match: return match?.top ?? 0xFFC83D
+        case .own: return own.top
+        }
     }
 }
 
@@ -455,7 +519,7 @@ final class MyDock: ObservableObject {
     private var isShown = false
     private var subscriptions = Set<AnyCancellable>()
     private var observers: [Any] = []
-    private let settings = AppSettings.shared
+    let settings = AppSettings.shared
 
     func start() {
         settings.$values.map(\.myDock).removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] new in
@@ -526,7 +590,7 @@ final class MyDock: ObservableObject {
         var paths = RealDock.shared.domain.appsInDock.filter(Apps.exists)
         let finder = "/System/Library/CoreServices/Finder.app"
         if !paths.contains(finder) { paths.insert(finder, at: 0) }
-        my.entries = Array(paths.prefix(30)).map(DockEntry.app)
+        my.entries = Array(paths.prefix(30)).map(DockEntry.app) + [.trash]
         my.isFilled = true
     }
 
@@ -631,7 +695,7 @@ final class MyDock: ObservableObject {
                 guard Apps.exists(path) else { continue }
                 list.append(DockTile(id: entry.id.uuidString, entry: entry, path: path, name: entry.name, isRunning: runningPaths.contains(path)))
             } else {
-                list.append(DockTile(id: entry.id.uuidString, entry: entry, path: nil, name: entry.name))
+                list.append(DockTile(id: entry.id.uuidString, entry: entry, path: nil, name: entry.isTrash ? L("Trash") : entry.name))
             }
         }
         if o.showsRunning {
@@ -867,6 +931,10 @@ final class MyDock: ObservableObject {
     // MARK: Clicking
 
     func click(_ tile: DockTile, from view: NSView? = nil) {
+        if tile.entry?.isTrash == true {
+            Trash.open()
+            return
+        }
         if let place = tile.entry?.place {
             Places.showMenu(place)
             return
@@ -970,6 +1038,8 @@ final class MyDock: ObservableObject {
     /// The last thing removed from My Dock, so one click puts it back (a folder with apps is gone in one click).
     struct Removed: Equatable { let entry: DockEntry; let index: Int }
     @Published private(set) var lastRemoved: Removed?
+    /// My Dock as it was before "Tidy up", to put back with one click (only in the same profile).
+    @Published var beforeTidy: [DockEntry]?
 
     func remove(_ id: UUID) {
         settings.change { prefs in
@@ -982,7 +1052,7 @@ final class MyDock: ObservableObject {
     /// Another profile: what was removed belongs to the one before, so it is not offered here.
     func forgetRemovedOnSwitch() {
         let active = settings.values.activeProfile
-        if active != profileSeen { lastRemoved = nil }
+        if active != profileSeen { lastRemoved = nil; beforeTidy = nil }
         profileSeen = active
     }
 
@@ -1039,6 +1109,14 @@ final class MyDock: ObservableObject {
             }
         }
     }
+
+    /// The Trash, at the end; there is only one.
+    func addTrash() {
+        settings.change { prefs in
+            guard !prefs.myDock.entries.contains(where: \.isTrash), prefs.myDock.entries.count < MyDockSettings.maxEntries else { return }
+            prefs.myDock.entries.append(.trash)
+        }
+    }
 }
 
 /// A menu item that runs a closure.
@@ -1084,8 +1162,9 @@ struct DockBar: View {
                     SpaceView(dock: dock, settings: settings, tile: tile, kind: kind, size: size, vertical: vertical, dark: dark, column: column)
                         .padding(.bottom, vertical ? 0 : names)
                 } else {
-                    TileView(dock: dock, tile: tile, size: size, scale: scale(index), edge: o.edge, dark: dark, dots: o.dots,
-                             names: o.showsNames ? column : nil, screen: screen)
+                    let pose = pose(index)
+                    TileView(dock: dock, tile: tile, size: size, scale: pose.scale, edge: o.edge, dark: dark, dots: o.dots,
+                             names: o.showsNames ? column : nil, screen: screen, hover: pose.motion, accent: Color(hex: o.accent))
                 }
             }
         }
@@ -1119,12 +1198,14 @@ struct DockBar: View {
             .offset(x: o.edge == .left ? -away : o.edge == .right ? away : 0, y: o.edge == .bottom ? away : 0)
     }
 
-    /// Bigger near the mouse, like the real Dock; only on the screen where the mouse is.
-    private func scale(_ index: Int) -> Double {
-        guard settings.values.myDock.magnifies, dock.hoverScreen == screen, let hovered = dock.hovered,
-              let at = dock.tiles.firstIndex(where: { $0.id == hovered }) else { return 1 }
-        let distance = Double(abs(index - at))
-        return 1 + 0.55 * max(0, 1 - distance / 2.2)
+    /// Bigger near the mouse like the real Dock, or another effect; only on the screen where the mouse is.
+    /// Calm mode keeps only the effects that do not move: bigger and light up.
+    private func pose(_ index: Int) -> (scale: Double, motion: TileMotion) {
+        let my = settings.values.myDock
+        guard my.magnifies, dock.hoverScreen == screen, let hovered = dock.hovered,
+              let at = dock.tiles.firstIndex(where: { $0.id == hovered }) else { return (1, TileMotion()) }
+        let effect = (settings.values.calm || reduceMotion) && my.hover != .glow ? HoverEffect.magnify : my.hover
+        return effect.pose(distance: Double(abs(index - at)))
     }
 }
 
@@ -1183,10 +1264,16 @@ struct TileView: View {
     /// The width of the name under the icon; nil: names show only under the mouse.
     var names: Double?
     var screen = ""
+    /// What the mouse over it (or near it) does: up, turned, bigger or a light.
+    var hover = TileMotion()
+    /// The colour of the theme, for the marks under open apps.
+    var accent = Color.orange
 
     var body: some View {
         let side = size * scale, hovered = dock.hovered == tile.id && dock.hoverScreen == screen
-        let motion = dock.moving == tile.id ? dock.motion : TileMotion()
+        let played = dock.moving == tile.id ? dock.motion : TileMotion()
+        let motion = TileMotion(lift: played.lift + hover.lift, scale: played.scale * hover.scale, angle: played.angle + hover.angle,
+                                glow: max(played.glow, hover.glow))
         let lift = size * motion.lift
         let offset: CGSize = edge == .bottom ? CGSize(width: 0, height: -lift) : CGSize(width: edge == .left ? lift : -lift, height: 0)
         let core = icon(side)
@@ -1197,7 +1284,12 @@ struct TileView: View {
             .rotationEffect(.degrees(motion.angle))
             .offset(offset)
             .overlay(alignment: edge == .bottom ? .bottom : edge == .left ? .leading : .trailing) {
-                if tile.isRunning { runningMark }
+                if tile.isRunning {
+                    // With names under the icons, the mark sits in the room between icon and name.
+                    let away = names == nil ? size * 0.13 : 5
+                    RunningMark(style: dots, size: size, edge: edge, dark: dark, accent: accent)
+                        .offset(x: edge == .left ? -away : edge == .right ? away : 0, y: edge == .bottom || names != nil ? away : 0)
+                }
             }
         Group {
             if let names {
@@ -1233,7 +1325,9 @@ struct TileView: View {
             .onDrop(of: [.fileURL], isTargeted: Binding(get: { dock.hovered == tile.id }, set: { inside in
                 if inside { dock.hoverScreen = screen; dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
             })) { providers in
-                if tile.entry?.place != nil {
+                if tile.entry?.isTrash == true {
+                    Self.urls(from: providers) { Trash.throwAway($0) }
+                } else if tile.entry?.place != nil {
                     return false
                 } else if let path = tile.path {
                     Self.urls(from: providers) { dock.drop($0, on: path) }
@@ -1246,20 +1340,6 @@ struct TileView: View {
             .accessibilityElement()
             .accessibilityLabel(tile.name)
             .accessibilityAddTraits(.isButton)
-    }
-
-    /// Under an open app: a dot, a short line, or nothing.
-    @ViewBuilder private var runningMark: some View {
-        let colour = dark ? Color.white : Color.black.opacity(0.75)
-        // With names under the icons, the mark sits in the room between icon and name.
-        let away = names == nil ? size * 0.13 : 5
-        let shift = (x: edge == .left ? -away : edge == .right ? away : 0, y: edge == .bottom || names != nil ? away : 0)
-        switch dots {
-        case .dot: Circle().fill(colour).frame(width: 4.5, height: 4.5).offset(x: shift.x, y: shift.y)
-        case .line:
-            Capsule().fill(colour).frame(width: edge == .bottom ? size * 0.3 : 3, height: edge == .bottom ? 3 : size * 0.3).offset(x: shift.x, y: shift.y)
-        case .none: EmptyView()
-        }
     }
 
     /// The files of a drop, all at once, on the main thread.
@@ -1278,7 +1358,9 @@ struct TileView: View {
     }
 
     @ViewBuilder private func icon(_ side: Double) -> some View {
-        if let place = tile.entry?.place {
+        if tile.entry?.isTrash == true {
+            TrashIcon()
+        } else if let place = tile.entry?.place {
             AppIcon(path: place)
         } else if let path = tile.path {
             AppIcon(path: path)
@@ -1299,6 +1381,9 @@ struct TileView: View {
                 }
             }
             Button(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            if IkoonikoLink.isInstalled, IkoonikoLink.canChange(path) {
+                Button(L("Another icon in Ikooniko…")) { IkoonikoLink.shared.changeIcon(of: path) }
+            }
             if tile.isRunning, let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == path }) {
                 Button(L("Quit")) { app.terminate() }
             }
@@ -1307,6 +1392,9 @@ struct TileView: View {
                 if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
                 else { Button(L("Keep in My Dock")) { dock.keep(path) } }
             }
+        } else if let entry = tile.entry, entry.isTrash {
+            Button(L("Open")) { Trash.open() }
+            if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
         } else if let place = tile.entry?.place, let entry = tile.entry {
             Button(L("Open in Finder")) { NSWorkspace.shared.open(URL(fileURLWithPath: place)) }
             if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }

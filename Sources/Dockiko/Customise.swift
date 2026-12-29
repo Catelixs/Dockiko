@@ -17,17 +17,20 @@ struct DockLook: Identifiable, Equatable, Codable {
     var opacity = 1.0
     var roundness = 1.0
     var spacing = 0.18
-    var dots = DotStyle.dot
+    var dots = DotStyle.glow
     var shadow = 1.0
     var effect = OpenEffect.bounce
     var magnifies = true
+    var hover = HoverEffect.magnify
     var blur = true
     var border = 1.0
     var borderColour: UInt32?
 
     init(id: String, title: String, theme: DockTheme, own: MatchedLook? = nil, opacity: Double = 1, roundness: Double = 1, spacing: Double = 0.18,
-         dots: DotStyle = .dot, shadow: Double = 1, effect: OpenEffect = .bounce, magnifies: Bool = true, border: Double = 1, borderColour: UInt32? = nil) {
+         dots: DotStyle = .glow, shadow: Double = 1, effect: OpenEffect = .bounce, magnifies: Bool = true, hover: HoverEffect = .magnify,
+         border: Double = 1, borderColour: UInt32? = nil) {
         (self.id, self.title, self.theme, self.own, self.opacity, self.roundness, self.spacing) = (id, title, theme, own, opacity, roundness, spacing)
+        self.hover = hover == .none ? .magnify : hover
         (self.dots, self.shadow, self.effect, self.magnifies, self.border, self.borderColour) = (dots, shadow, effect, magnifies, border, borderColour)
     }
 
@@ -36,7 +39,7 @@ struct DockLook: Identifiable, Equatable, Codable {
         self.init(id: UUID().uuidString, title: title, theme: my.theme == .match ? .own : my.theme,
                   own: my.theme == .match ? my.match.map { .own(top: $0.top, bottom: $0.bottom) } : my.theme == .own ? my.own : nil,
                   opacity: my.opacity, roundness: my.roundness, spacing: my.spacing, dots: my.dots, shadow: my.shadow,
-                  effect: my.openEffect, magnifies: my.magnifies, border: my.border, borderColour: my.borderColour)
+                  effect: my.openEffect, magnifies: my.magnifies, hover: my.hover, border: my.border, borderColour: my.borderColour)
         blur = my.blur
     }
 
@@ -55,6 +58,8 @@ struct DockLook: Identifiable, Equatable, Codable {
         shadow = MyDockSettings.clamp(c.value(.shadow, d.shadow), MyDockSettings.shadows, else: d.shadow)
         effect = c.value(.effect, d.openEffect)
         magnifies = c.value(.magnifies, d.magnifies)
+        hover = c.value(.hover, d.hover)
+        if hover == .none { hover = d.hover }
         blur = c.value(.blur, d.blur)
         border = MyDockSettings.clamp(c.value(.border, d.border), MyDockSettings.borders, else: d.border)
         borderColour = c.value(.borderColour, nil as UInt32?).map { $0 & 0xFFFFFF }
@@ -62,13 +67,13 @@ struct DockLook: Identifiable, Equatable, Codable {
 
     static var builtIn: [DockLook] {
         [DockLook(id: "sunny", title: L("Sunny"), theme: .sun),
-         DockLook(id: "glass", title: L("Clear glass"), theme: .glass, opacity: 0.85, roundness: 1.25, dots: .line, effect: .pop),
-         DockLook(id: "night", title: L("Night light"), theme: .night, roundness: 0.8, dots: .line, shadow: 1.6, effect: .glow, borderColour: 0x8E7CFF),
-         DockLook(id: "minimal", title: L("Minimal"), theme: .glass, opacity: 0.45, roundness: 0.5, spacing: 0.1, dots: .none, shadow: 0, effect: .none, magnifies: false, border: 0),
-         DockLook(id: "candy", title: L("Candy"), theme: .own, own: .own(top: 0xFF9AD5, bottom: 0x9B6BFF), roundness: 1.3, spacing: 0.24, effect: .wiggle, border: 2),
-         DockLook(id: "ocean", title: L("Ocean"), theme: .own, own: .own(top: 0x3DD6FF, bottom: 0x2A5BD7), roundness: 1.1, effect: .hop),
-         DockLook(id: "forest", title: L("Forest"), theme: .own, own: .own(top: 0x9BE15D, bottom: 0x2E8B57), roundness: 0.8, dots: .line),
-         DockLook(id: "wallpaper", title: L("Like the wallpaper"), theme: .wallpaper, opacity: 0.9, roundness: 1.15, dots: .line, effect: .pop)]
+         DockLook(id: "glass", title: L("Clear glass"), theme: .glass, opacity: 0.85, roundness: 1.25, dots: .spark, effect: .pop, hover: .rise),
+         DockLook(id: "night", title: L("Night light"), theme: .night, roundness: 0.8, dots: .glow, shadow: 1.6, effect: .glow, hover: .glow, borderColour: 0x8E7CFF),
+         DockLook(id: "minimal", title: L("Minimal"), theme: .glass, opacity: 0.45, roundness: 0.5, spacing: 0.1, dots: .line, shadow: 0, effect: .none, magnifies: false, border: 0),
+         DockLook(id: "candy", title: L("Candy"), theme: .own, own: .own(top: 0xFF9AD5, bottom: 0x9B6BFF), roundness: 1.3, spacing: 0.24, dots: .heart, effect: .wiggle, hover: .tilt, border: 2),
+         DockLook(id: "ocean", title: L("Ocean"), theme: .own, own: .own(top: 0x3DD6FF, bottom: 0x2A5BD7), roundness: 1.1, dots: .trio, effect: .hop, hover: .wave),
+         DockLook(id: "forest", title: L("Forest"), theme: .own, own: .own(top: 0x9BE15D, bottom: 0x2E8B57), roundness: 0.8, dots: .spark, hover: .rise),
+         DockLook(id: "wallpaper", title: L("Like the wallpaper"), theme: .wallpaper, opacity: 0.9, roundness: 1.15, dots: .rainbow, effect: .pop)]
     }
 
     /// The ready-made looks, then your own.
@@ -81,6 +86,7 @@ struct DockLook: Identifiable, Equatable, Codable {
         if let own { my.own = own }
         (my.opacity, my.roundness, my.spacing, my.dots, my.shadow) = (opacity, roundness, spacing, dots, shadow)
         (my.openEffect, my.magnifies, my.blur, my.border, my.borderColour) = (effect, magnifies, blur, border, borderColour)
+        my.hover = hover
     }
 
     /// My Dock with this look, for a preview.
@@ -262,10 +268,10 @@ struct MoreLookCard: View {
                     }
                 }
                 SliderRow(title: L("Shadow"), value: settings.binding(\.myDock.shadow), range: MyDockSettings.shadows, low: L("None"), high: L("Strong"))
-                Picker(L("Open apps get"), selection: settings.binding(\.myDock.dots)) {
-                    ForEach(DotStyle.allCases) { Text($0.title).tag($0) }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("Under open apps"))
+                    MarkPicker(settings: settings)
                 }
-                .pickerStyle(.segmented).frame(maxWidth: 360)
                 Button(L("Back to normal")) { settings.change { DockLook.normalShape(&$0.myDock) } }
                     .help(L("Puts these settings back as they were; the theme and your apps stay."))
             }
@@ -309,7 +315,11 @@ struct DockMenu: View {
         }
         Toggle(L("Names under the icons"), isOn: settings.binding(\.myDock.showsNames))
         Toggle(L("Hide My Dock automatically"), isOn: Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
+        Picker(L("Under the mouse"), selection: settings.binding(\.myDock.underMouse)) {
+            ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
+        }
         Toggle(L("Lock My Dock"), isOn: settings.binding(\.dockLocked))
+        if !settings.values.dockLocked { Button(L("Tidy up my Dock…")) { MyDock.showTidy() } }
         Button(L("Back to the normal look")) { settings.change { DockLook.normalShape(&$0.myDock); $0.myDock.theme = MyDockSettings().theme } }
         Divider()
         Button(L("Turn off My Dock")) { settings.change { $0.myDock.isOn = false } }
@@ -382,5 +392,82 @@ struct LooksFile: Codable {
         AppSettings.shared.change { added = merge(looks, into: &$0) }
         ViewState.shared.message = added == looks.count ? L("%@ looks were added.", "\(added)")
             : L("%@ of %@ looks were added: there is room for %@ own looks.", "\(added)", "\(looks.count)", "\(DockLook.maxOwn)")
+    }
+}
+
+/// The mark under an open app: a soft light in the colour of the theme, a sparkle, a heart, a small rainbow,
+/// three dots, the classic dot or line, or nothing. Drawn once, never animated: it costs nothing while it shows.
+struct RunningMark: View {
+    let style: DotStyle
+    let size: Double
+    let edge: DockEdge
+    let dark: Bool
+    let accent: Color
+
+    var body: some View {
+        let along = edge == .bottom
+        let plain = dark ? Color.white : Color.black.opacity(0.75)
+        let small = min(max(size * 0.22, 9), 14)
+        // On a light bar a soft dark edge keeps a coloured mark visible; on a dark bar a light one.
+        let edgeShade = dark ? Color.white.opacity(0.35) : Color.black.opacity(0.35)
+        switch style {
+        case .glow:
+            ZStack {
+                Capsule().fill(accent).frame(width: along ? size * 0.42 : 5, height: along ? 5 : size * 0.42).blur(radius: 3).opacity(0.9)
+                Circle().fill(Color.white).frame(width: 4, height: 4).shadow(color: accent, radius: 3)
+            }
+        case .spark:
+            Image(systemName: "sparkle").font(.system(size: small, weight: .bold)).foregroundColor(.white)
+                .shadow(color: accent, radius: 2.5).shadow(color: edgeShade, radius: 0.8)
+        case .heart:
+            Image(systemName: "heart.fill").font(.system(size: small * 0.85, weight: .bold)).foregroundColor(Color(hex: 0xFF3B6B))
+                .shadow(color: .white.opacity(0.9), radius: 1).shadow(color: edgeShade, radius: 0.8)
+        case .rainbow:
+            Capsule().fill(LinearGradient(colors: [Color(hex: 0xFF5F6D), Color(hex: 0xFFB33D), Color(hex: 0xFFE14D), Color(hex: 0x5EE08A),
+                                                   Color(hex: 0x4DB8FF), Color(hex: 0xA77BFF)],
+                                          startPoint: along ? .leading : .top, endPoint: along ? .trailing : .bottom))
+                .frame(width: along ? size * 0.4 : 3.5, height: along ? 3.5 : size * 0.4)
+        case .trio:
+            let dot = Circle().fill(accent).frame(width: 4, height: 4).shadow(color: edgeShade, radius: 0.8)
+            if along { HStack(spacing: 2.5) { dot; dot; dot } } else { VStack(spacing: 2.5) { dot; dot; dot } }
+        case .dot:
+            Circle().fill(plain).frame(width: 4.5, height: 4.5)
+        case .line:
+            Capsule().fill(plain).frame(width: along ? size * 0.3 : 3, height: along ? 3 : size * 0.3)
+        case .none:
+            EmptyView()
+        }
+    }
+}
+
+/// Choose the mark under open apps by seeing it: each one under a small icon on the bar of your theme.
+struct MarkPicker: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        let my = settings.values.myDock
+        let dark = DockBackground.isDark(my.theme)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 10)], alignment: .leading, spacing: 10) {
+            ForEach(DotStyle.allCases) { style in
+                let on = my.dots == style
+                Button { settings.change { $0.myDock.dots = style } } label: {
+                    VStack(spacing: 5) {
+                        ZStack(alignment: .bottom) {
+                            MyDockBackground(my: my, corner: 10)
+                            RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.92)).frame(width: 22, height: 22)
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(dark ? 0 : 0.2), lineWidth: 1))
+                                .padding(.bottom, 14)
+                            RunningMark(style: style, size: 40, edge: .bottom, dark: dark, accent: Color(hex: my.accent)).padding(.bottom, 4)
+                        }
+                        .frame(width: 70, height: 48)
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.accent : .clear, lineWidth: 2.5))
+                        Text(style.title).font(.caption.weight(on ? .semibold : .regular)).lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(style.title).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 }

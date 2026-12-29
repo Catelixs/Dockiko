@@ -32,6 +32,7 @@ enum SelfTest {
         customise()
         smallThings(folder)
         placesAndRules(folder)
+        testerIdeas()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
@@ -519,7 +520,7 @@ enum SelfTest {
         let r = read ?? MyDockSettings()
         let inRange: Bool = read != nil && r.opacity == MyDockSettings.opacities.lowerBound && r.roundness == MyDockSettings.roundnesses.upperBound
             && r.spacing == MyDockSettings.spacings.lowerBound && r.shadow == MyDockSettings.shadows.upperBound
-        check("odd look values are kept within their range", inRange && r.border == 0 && r.borderColour == 0xFFFFFF && r.dots == .dot)
+        check("odd look values are kept within their range", inRange && r.border == 0 && r.borderColour == 0xFFFFFF && r.dots == .glow)
         let plain = (try? JSONDecoder().decode(MyDockSettings.self, from: Data(#"{"isOn": true}"#.utf8))) ?? MyDockSettings()
         let normalShape: Bool = plain.opacity == 1 && plain.roundness == 1 && plain.spacing == 0.18 && plain.shadow == 1
         check("old settings get the normal look", plain.isOn && normalShape && plain.blur && plain.border == 1 && !plain.showsNames && !plain.everyScreen)
@@ -624,6 +625,73 @@ enum SelfTest {
     }
 
     /// Favourite folders, recent files and profiles that switch by themselves.
+    /// Ideas of a tester: fun marks, effects under the mouse, the Trash, tidying up, and Ikooniko.
+    private static func testerIdeas() {
+        let decoder = JSONDecoder()
+        // Marks and effects: an old file keeps its dot; "nothing" under the mouse is the switch off.
+        let old = (try? decoder.decode(MyDockSettings.self, from: Data(#"{"dots": "dot", "magnifies": true}"#.utf8))) ?? MyDockSettings()
+        check("an old dot stays a dot", old.dots == .dot && old.hover == .magnify)
+        check("a new My Dock gets the soft light", MyDockSettings().dots == .glow)
+        let none = (try? decoder.decode(MyDockSettings.self, from: Data(#"{"hover": "none"}"#.utf8))) ?? MyDockSettings()
+        check("nothing under the mouse stored means off", !none.magnifies && none.hover == .magnify && none.underMouse == .none)
+        var my = MyDockSettings()
+        my.underMouse = .wave
+        let wave = my.magnifies && my.hover == .wave
+        my.underMouse = .none
+        check("choosing an effect under the mouse turns it on, Nothing turns it off", wave && !my.magnifies && my.hover == .wave)
+        let far = HoverEffect.allCases.allSatisfy { effect in let p = effect.pose(distance: 5); return p.scale == 1 && p.motion == TileMotion() }
+        check("icons far from the mouse stay as they are", far)
+        check("only bigger changes the room an icon takes", HoverEffect.allCases.filter { $0.pose(distance: 0).scale != 1 } == [.magnify])
+        let looks = DockLook.builtIn
+        check("the ready-made looks have marks of their own", Set(looks.map(\.dots)).count >= 5)
+        var looked = MyDockSettings()
+        looks.first { $0.id == "candy" }?.apply(to: &looked)
+        check("a look brings its mark and its effect", looked.dots == .heart && looked.hover == .tilt)
+
+        // The Trash: one, and nothing else in it; a Dock file keeps it once.
+        let odd = #"{"isTrash": true, "name": "x", "path": "/Applications/Safari.app", "apps": ["/a.app"]}"#
+        let trash = try? decoder.decode(DockEntry.self, from: Data(odd.utf8))
+        check("the Trash is only the Trash", trash?.isTrash == true && trash?.path == nil && trash?.apps.isEmpty == true && trash?.isFolder == false)
+        var file = DockFile(MyDockSettings())
+        file.entries = [.trash, .app("/System/Applications/Calculator.app"), .trash]
+        var applied = MyDockSettings()
+        file.apply(to: &applied)
+        check("a Dock file brings the Trash in once", applied.entries.filter(\.isTrash).count == 1 && applied.entries.count == 2)
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        check("the Trash never takes a disk, the home folder or macOS", !Trash.mayThrowAway(URL(fileURLWithPath: "/")) && !Trash.mayThrowAway(home)
+              && !Trash.mayThrowAway(URL(fileURLWithPath: "/System/Applications/Calculator.app")) && !Trash.mayThrowAway(URL(fileURLWithPath: "/Applications")))
+
+        // Tidy up: Finder first, groups with their name, folders after, the Trash last; what is not kept goes.
+        let finder = DockEntry.app(Tidy.finder), mail = DockEntry(name: "Mail", path: "/m.app"), safari = DockEntry(name: "Safari", path: "/s.app")
+        let chess = DockEntry(name: "Chess", path: "/c.app"), notes = DockEntry(name: "Notes", path: "/n.app"), music = DockEntry(name: "Music", path: "/mu.app")
+        let folder = DockEntry.folder("Work"), bin = DockEntry.trash, gap = DockEntry.spacer(.space)
+        let kinds: [String: AppKind] = ["/m.app": .contact, "/s.app": .internet, "/c.app": .fun, "/n.app": .work, "/mu.app": .fun]
+        let messy = [bin, chess, gap, mail, folder, safari, finder, music, notes]
+        let all = Set(messy.map(\.id))
+        let tidy = Tidy.tidied(messy, keep: all, order: .kinds) { kinds[$0] ?? .other }
+        let titles = tidy.map { $0.space == .label ? "#" + $0.name : $0.space != nil ? "_" : $0.title }
+        let want = [finder.name, "#" + AppKind.internet.title, "Safari", "#" + AppKind.contact.title, "Mail", "#" + AppKind.work.title, "Notes",
+                    "#" + AppKind.fun.title, "Chess", "Music", "#" + L("Folders"), "Work", L("Trash")]
+        check("tidy up by kind puts everything in its group", titles == want)
+        let quiet = Tidy.tidied(messy, keep: all.subtracting([music.id, finder.id]), order: .kindsQuiet) { kinds[$0] ?? .other }
+        check("tidy up quietly uses spaces, and what is not kept goes", quiet.first?.title == "Safari" && !quiet.contains { $0.space == .label }
+              && !quiet.contains { $0.id == music.id || $0.id == finder.id } && quiet.last?.isTrash == true)
+        let named = Tidy.tidied(messy, keep: all, order: .name) { kinds[$0] ?? .other }.filter { $0.path != nil }.map(\.title)
+        check("tidy up by name: Finder first, then A to Z", named == [finder.name, "Chess", "Mail", "Music", "Notes", "Safari"])
+        let many = (0..<300).map { DockEntry(name: "A\($0)", path: "/a\($0).app") }
+        check("tidying never makes a Dock longer than fits",
+              Tidy.tidied(many, keep: Set(many.map(\.id)), order: .kinds) { _ in .other }.count == MyDockSettings.maxEntries)
+        check("kinds come from what an app says about itself", AppKind.of(id: "x.y", category: "public.app-category.developer-tools") == .tools
+              && AppKind.of(id: "x.y", category: "public.app-category.puzzle-games") == .fun && AppKind.of(id: "com.apple.Safari", category: "") == .internet
+              && AppKind.of(id: "x.y", category: "") == .other)
+
+        // Ikooniko: only an app of its own, and only when Ikooniko says it can.
+        check("Ikooniko is never asked about apps of macOS itself", !IkoonikoLink.canChange("/System/Applications/Calculator.app"))
+        check("Ikooniko's features are read from its answer", IkoonikoLink.features(in: ["features": "status,style, open-app"]).contains("open-app")
+              && IkoonikoLink.features(in: nil).isEmpty)
+        check("a test copy never opens Ikooniko", !IkoonikoLink.isInstalled)
+    }
+
     private static func placesAndRules(_ folder: URL) {
         // Auto-hide: the mouse resting at the very edge, below the bar, keeps My Dock up (it popped up over and over).
         let screenRect = NSRect(x: 0, y: 0, width: 1000, height: 800), bar = NSRect(x: 300, y: 6, width: 400, height: 120)

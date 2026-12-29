@@ -445,15 +445,20 @@ struct DockPreview: View {
 /// What My Dock looks like right now, while you change it: the theme and the apps and folders in their order.
 struct DockEditorPreview: View {
     @ObservedObject var settings: AppSettings
+    /// Other entries to show, such as the result of "Tidy up"; nil: My Dock as it is.
+    var entries: [DockEntry]?
 
     var body: some View {
         let my = settings.values.myDock
         let dark = DockBackground.isDark(my.theme)
+        let shown = entries ?? my.entries
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(my.entries) { entry in
+                ForEach(shown) { entry in
                     Group {
-                        if let place = entry.place {
+                        if entry.isTrash {
+                            TrashIcon()
+                        } else if let place = entry.place {
                             AppIcon(path: place).opacity(Places.isFolder(place) ? 1 : 0.35)
                         } else if let space = entry.space {
                             if space == .label { Text(entry.name).font(.caption.weight(.semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7)) }
@@ -468,8 +473,8 @@ struct DockEditorPreview: View {
                     .frame(width: entry.space == nil ? 34 : entry.space == .line ? 4 : entry.space == .label ? nil : 17, height: 34)
                     .help(entry.title)
                 }
-                if my.entries.isEmpty {
-                    Text(L("Empty: add apps below.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
+                if shown.isEmpty {
+                    Text(entries == nil ? L("Empty: add apps below.") : L("Empty: tick something to keep.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -522,6 +527,7 @@ struct MyDockPage: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var real = RealDock.shared
     @ObservedObject private var myDock = MyDock.shared
+    @ObservedObject private var state = ViewState.shared
     @Local private var openFolder: UUID?
 
     /// One of the two own colours, as a colour well can change it.
@@ -612,12 +618,21 @@ struct MyDockPage: View {
             }
         }
         Anchor(id: "edit")
-        Card(title: L("Edit My Dock"), subtitle: L("Drag to change the order. You can also drop apps on My Dock itself.")) {
+        Card(title: L("Edit My Dock"), subtitle: L("Drag to change the order, also of Finder and the Trash. You can also drop apps on My Dock itself.")) {
             DockEditorPreview(settings: settings)
             OpenNowRow(entries: my.entries)
             if let removed = myDock.lastRemoved {
                 Hint(text: L("“%@” was removed from My Dock.", removed.entry.title), button: L("Put back")) { myDock.undoRemove() }
             }
+            if myDock.beforeTidy != nil {
+                Hint(text: L("My Dock is tidied up."), button: L("Put back as it was")) { myDock.undoTidy() }
+            }
+            HStack(spacing: 12) {
+                Button { state.showsTidy = true } label: { Label(L("Tidy up my Dock…"), systemImage: "wand.and.stars") }
+                    .disabled(my.entries.isEmpty)
+                Text(L("Tick what stays, and Dockiko puts it in order for you.")).font(.caption).foregroundColor(.secondary)
+            }
+            .sheet(isPresented: $state.showsTidy) { TidySheet(settings: settings, isShown: $state.showsTidy) }
             List {
                 ForEach(my.entries) { entry in entryRow(entry) }
                     .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
@@ -636,6 +651,9 @@ struct MyDockPage: View {
                     }
                     Divider()
                     Button(L("Choose a folder…")) { if let url = Self.chooseFolder() { MyDock.shared.add([url]) } }
+                    Divider()
+                    Button(L("Trash")) { MyDock.shared.addTrash() }
+                        .disabled(my.entries.contains(where: \.isTrash))
                 }
                 .fixedSize()
                 .disabled(my.entries.count >= MyDockSettings.maxEntries)
@@ -682,7 +700,11 @@ struct MyDockPage: View {
                 }
             }
             SliderRow(title: L("Size of the icons"), value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(my.iconSize))")
-            SwitchRow(L("Make icons bigger under the mouse"), settings.binding(\.myDock.magnifies))
+            Picker(L("Under the mouse"), selection: settings.binding(\.myDock.underMouse)) {
+                ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
+            }
+            .frame(maxWidth: 360)
+            .help(L("What an icon does when the mouse goes over it: bigger like the real Dock, rise, a wave through its neighbours, tilt or light up."))
             SwitchRow(L("Names under the icons"), settings.binding(\.myDock.showsNames))
             HStack(spacing: 12) {
                 Picker(L("When an app opens"), selection: settings.binding(\.myDock.openEffect)) {
@@ -715,6 +737,7 @@ struct MyDockPage: View {
                 settings.change { prefs in
                     let d = MyDockSettings()
                     (prefs.myDock.edge, prefs.myDock.iconSize, prefs.myDock.magnifies, prefs.myDock.showsNames) = (d.edge, d.iconSize, d.magnifies, d.showsNames)
+                    prefs.myDock.hover = d.hover
                     (prefs.myDock.openEffect, prefs.myDock.showsRunning, prefs.myDock.autoHides) = (d.openEffect, d.showsRunning, d.autoHides)
                     (prefs.myDock.everyScreen, prefs.myDock.screen) = (d.everyScreen, d.screen)
                     prefs.myDockKey = .off
@@ -735,7 +758,11 @@ struct MyDockPage: View {
     @ViewBuilder private func entryRow(_ entry: DockEntry) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                if let place = entry.place {
+                if entry.isTrash {
+                    TrashIcon().frame(width: 28, height: 28)
+                    Text(L("Trash"))
+                    Text(L("Drop files on it to throw them away")).font(.caption).foregroundColor(.secondary)
+                } else if let place = entry.place {
                     AppIcon(path: place).frame(width: 28, height: 28)
                     Text(entry.name)
                     Text(Places.isFolder(place) ? (place as NSString).abbreviatingWithTildeInPath : L("(not found)")).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
