@@ -731,23 +731,29 @@ final class MyDock: ObservableObject {
         lastCheck = Date()
         guard !panels.isEmpty else { return }
         let mouse = NSEvent.mouseLocation
+        // The mouse at the very edge, below the bar: the bar starts a few points above the edge, so without this
+        // it would count as gone, slide away, and come up again at once, over and over.
+        let atEdge = panels.values.contains { panel in
+            guard let edges = panel.screen?.frame else { return false }
+            return Self.isAtEdge(mouse, edge: options.edge, screen: edges, bar: panel.frame)
+        }
         if tucked {
-            let atEdge = panels.values.contains { panel in
-                guard let edges = panel.screen?.frame else { return false }
-                let frame = panel.frame
-                switch options.edge {
-                case .bottom: return mouse.y <= edges.minY + 2 && mouse.x >= frame.minX && mouse.x <= frame.maxX
-                case .left: return mouse.x <= edges.minX + 2 && mouse.y >= frame.minY && mouse.y <= frame.maxY
-                case .right: return mouse.x >= edges.maxX - 3 && mouse.y >= frame.minY && mouse.y <= frame.maxY
-                }
-            }
             if atEdge { setTucked(false) }
-        } else if panels.values.contains(where: { $0.frame.contains(mouse) }) || hovered != nil || moving != nil {
+        } else if atEdge || panels.values.contains(where: { $0.frame.contains(mouse) }) || hovered != nil || moving != nil {
             leftAt = nil
         } else if let leftAt {
             if Date().timeIntervalSince(leftAt) > 0.6 { setTucked(true) }
         } else {
             leftAt = Date()
+        }
+    }
+
+    /// The mouse is at the edge of the screen, along the bar.
+    static func isAtEdge(_ mouse: NSPoint, edge: DockEdge, screen edges: NSRect, bar frame: NSRect) -> Bool {
+        switch edge {
+        case .bottom: return mouse.y <= max(edges.minY + 2, frame.minY) && mouse.x >= frame.minX && mouse.x <= frame.maxX
+        case .left: return mouse.x <= max(edges.minX + 2, frame.minX) && mouse.y >= frame.minY && mouse.y <= frame.maxY
+        case .right: return mouse.x >= min(edges.maxX - 3, frame.maxX) && mouse.y >= frame.minY && mouse.y <= frame.maxY
         }
     }
 

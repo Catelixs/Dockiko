@@ -625,6 +625,12 @@ enum SelfTest {
 
     /// Favourite folders, recent files and profiles that switch by themselves.
     private static func placesAndRules(_ folder: URL) {
+        // Auto-hide: the mouse resting at the very edge, below the bar, keeps My Dock up (it popped up over and over).
+        let screenRect = NSRect(x: 0, y: 0, width: 1000, height: 800), bar = NSRect(x: 300, y: 6, width: 400, height: 120)
+        check("mouse at the bottom edge below the bar counts", MyDock.isAtEdge(NSPoint(x: 500, y: 0), edge: .bottom, screen: screenRect, bar: bar))
+        check("mouse in the strip between edge and bar counts", MyDock.isAtEdge(NSPoint(x: 500, y: 5), edge: .bottom, screen: screenRect, bar: bar))
+        check("mouse at the edge beside the bar does not count", !MyDock.isAtEdge(NSPoint(x: 100, y: 0), edge: .bottom, screen: screenRect, bar: bar))
+        check("mouse higher up does not count as the edge", !MyDock.isAtEdge(NSPoint(x: 500, y: 300), edge: .bottom, screen: screenRect, bar: bar))
         let settings = AppSettings.shared, my = MyDock.shared, kept = settings.values
         defer { settings.change { $0 = kept } }
         // Favourite folders.
