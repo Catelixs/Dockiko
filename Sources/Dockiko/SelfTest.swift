@@ -28,11 +28,27 @@ enum SelfTest {
         openApps(folder)
         profiles(folder)
         iconWatch(folder)
+        myDockLimits()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
 
     /// Profiles: switching keeps changes, leaves the rest of My Dock alone, and old settings without profiles still load.
+    private static func myDockLimits() {
+        let settings = AppSettings.shared, my = MyDock.shared, kept = settings.values
+        defer { settings.change { $0 = kept } }
+        settings.change { $0.myDock.isOn = false; $0.myDock.entries = (0..<MyDockSettings.maxEntries).map { _ in .folder("F") } }
+        my.keep("/System/Applications/Notes.app")
+        my.add([URL(fileURLWithPath: "/System/Applications/Chess.app")])
+        check("keeping an app stops at \(MyDockSettings.maxEntries), as loading does", settings.values.myDock.entries.count == MyDockSettings.maxEntries)
+        my.startAgain()
+        check("Start again fills My Dock and leaves it off", !settings.values.myDock.isOn && settings.values.myDock.isFilled
+              && settings.values.myDock.entries.contains { $0.path == "/System/Library/CoreServices/Finder.app" })
+        my.hovered = "a tile that is gone"
+        my.rebuild()
+        check("a tile that went away is no longer under the mouse", my.hovered == nil)
+    }
+
     private static func profiles(_ folder: URL) {
         var prefs = Preferences()
         prefs.myDock.isOn = true
@@ -394,12 +410,18 @@ enum SelfTest {
         var ownBack = MyDockSettings()
         if let file = try? DockFile.read((try? DockFile(ownDock).data()) ?? Data()) { file.apply(to: &ownBack) }
         check("own colours and hiding by itself travel in a Dock file", ownBack.theme == .own && ownBack.own.top == 0x224466 && ownBack.autoHides)
+        var twice = MyDockSettings()
+        twice.entries = [.app("/System/Applications/Notes.app"), .app("/System/Applications/Notes.app"),
+                         .folder("Work", ["/System/Applications/Chess.app", "/System/Applications/Chess.app"])]
+        var twiceBack = MyDockSettings()
+        if let file = try? DockFile.read((try? DockFile(twice).data()) ?? Data()) { file.apply(to: &twiceBack) }
+        check("an app twice in a Dock file comes in once, also in a folder", twiceBack.entries.count == 2 && twiceBack.entries[1].apps == ["/System/Applications/Chess.app"])
         check("a file that is no Dock is refused", (try? DockFile.read(Data("{\"kind\":\"other\"}".utf8))) == nil && (try? DockFile.read(Data("nonsense".utf8))) == nil)
         check("a huge file is refused", (try? DockFile.read(Data(count: DockFile.maxBytes + 1))) == nil)
         let odd = Data(#"{"kind":"Dockiko Dock","entries":[{"name":"x","path":"/bin/rm"},{"name":"y","path":"/Applications/Safari.app"}],"theme":"match","iconSize":5000}"#.utf8)
         var oddBack = MyDockSettings()
         if let file = try? DockFile.read(odd) { file.apply(to: &oddBack) }
-        let many = #"{"kind":"Dockiko Dock","entries":["# + Array(repeating: #"{"name":"S","path":"/Applications/Safari.app"}"#, count: 10_000).joined(separator: ",") + "]}"
+        let many = #"{"kind":"Dockiko Dock","entries":["# + (0..<10_000).map { #"{"name":"S","path":"/Applications/S\#($0).app"}"# }.joined(separator: ",") + "]}"
         var manyBack = MyDockSettings()
         let manyStart = Date()
         if let file = try? DockFile.read(Data(many.utf8)) { file.apply(to: &manyBack) }

@@ -74,6 +74,8 @@ struct DockEntry: Codable, Identifiable, Equatable {
 }
 
 struct MyDockSettings: Codable, Equatable {
+    /// More tiles than this fit on no screen; loading keeps only this many, so adding stops here too.
+    static let maxEntries = 200
     var isOn = false
     var edge = DockEdge.bottom
     var theme = DockTheme.sun
@@ -120,7 +122,7 @@ struct MyDockSettings: Codable, Equatable {
         openEffect = c.value(.openEffect, oldBounces == false ? .none : d.openEffect)
         oldAutohideBefore = c.value(.oldAutohideBefore, nil as Bool?) ?? old.flatMap { try? $0.decodeIfPresent(Bool.self, forKey: .realAutohideBefore) }
         showsRunning = c.value(.showsRunning, d.showsRunning)
-        entries = Array(c.value(.entries, d.entries).prefix(200))
+        entries = Array(c.value(.entries, d.entries).prefix(Self.maxEntries))
         isFilled = c.value(.isFilled, d.isFilled)
         hidesRealDock = c.value(.hidesRealDock, d.hidesRealDock)
         autoHides = c.value(.autoHides, d.autoHides)
@@ -379,15 +381,20 @@ final class MyDock: ObservableObject {
     /// Turns My Dock on with the apps of the real Dock, the first time.
     func turnOn() {
         settings.change { prefs in
-            if !prefs.myDock.isFilled {
-                var paths = RealDock.shared.domain.appsInDock.filter(Apps.exists)
-                let finder = "/System/Library/CoreServices/Finder.app"
-                if !paths.contains(finder) { paths.insert(finder, at: 0) }
-                prefs.myDock.entries = Array(paths.prefix(30)).map(DockEntry.app)
-                prefs.myDock.isFilled = true
-            }
+            if !prefs.myDock.isFilled { Self.fill(&prefs.myDock) }
             prefs.myDock.isOn = true
         }
+    }
+
+    /// "Start again": the apps of the real Dock once more; on or off stays as it is.
+    func startAgain() { settings.change { Self.fill(&$0.myDock) } }
+
+    private static func fill(_ my: inout MyDockSettings) {
+        var paths = RealDock.shared.domain.appsInDock.filter(Apps.exists)
+        let finder = "/System/Library/CoreServices/Finder.app"
+        if !paths.contains(finder) { paths.insert(finder, at: 0) }
+        my.entries = Array(paths.prefix(30)).map(DockEntry.app)
+        my.isFilled = true
     }
 
     private func update(_ new: MyDockSettings) {
@@ -498,6 +505,8 @@ final class MyDock: ObservableObject {
             }
         }
         if list != tiles { tiles = list }
+        // The tile under the mouse went away (removed, or its app quit): no exit comes, so auto-hide would wait forever.
+        if let hovered, !list.contains(where: { $0.id == hovered }) { self.hovered = nil }
         // Watch the apps it shows, also those inside folders, so a new icon (from Ikooniko) shows at once.
         IconWatch.shared.watch(Set(list.compactMap(\.path) + o.entries.flatMap(\.apps)))
         place()
@@ -575,6 +584,7 @@ final class MyDock: ObservableObject {
     }
 
     private func hide() {
+        hovered = nil
         edgeWatch?.invalidate()
         edgeWatch = nil
         tucked = false
@@ -696,7 +706,7 @@ final class MyDock: ObservableObject {
 
     func keep(_ path: String) {
         settings.change { prefs in
-            guard !prefs.myDock.entries.contains(where: { $0.path == path }) else { return }
+            guard !prefs.myDock.entries.contains(where: { $0.path == path }), prefs.myDock.entries.count < MyDockSettings.maxEntries else { return }
             prefs.myDock.entries.append(.app(path))
         }
     }
@@ -708,7 +718,7 @@ final class MyDock: ObservableObject {
         let apps = urls.filter { $0.pathExtension == "app" }.map(\.path)
         guard !apps.isEmpty else { return }
         settings.change { prefs in
-            for path in apps where !prefs.myDock.entries.contains(where: { $0.path == path }) && prefs.myDock.entries.count < 200 {
+            for path in apps where !prefs.myDock.entries.contains(where: { $0.path == path }) && prefs.myDock.entries.count < MyDockSettings.maxEntries {
                 prefs.myDock.entries.append(.app(path))
             }
         }

@@ -62,13 +62,16 @@ struct DockFile: Codable, Equatable {
     /// Puts the file in My Dock. New ids, so nothing collides; only apps (paths ending in .app), at most 200.
     func apply(to my: inout MyDockSettings) {
         func isApp(_ path: String) -> Bool { path.hasPrefix("/") && path.hasSuffix(".app") }
+        // Each app once: twice the same app would give two tiles with one name, and removing one removed both.
+        var seen = Set<String>()
         my.entries = entries.compactMap { entry -> DockEntry? in
             if let path = entry.path {
-                return isApp(path) ? DockEntry(name: entry.name.isEmpty ? Apps.name(of: path) : entry.name, path: path) : nil
+                return isApp(path) && seen.insert(path).inserted ? DockEntry(name: entry.name.isEmpty ? Apps.name(of: path) : entry.name, path: path) : nil
             }
-            return .folder(entry.name.isEmpty ? L("Folder") : entry.name, Array(entry.apps.filter(isApp).prefix(200)))
+            var inFolder = Set<String>()
+            return .folder(entry.name.isEmpty ? L("Folder") : entry.name, Array(entry.apps.filter { isApp($0) && inFolder.insert($0).inserted }.prefix(200)))
         }
-        .prefix(200).map { $0 }
+        .prefix(MyDockSettings.maxEntries).map { $0 }
         my.theme = theme
         my.edge = edge
         my.iconSize = iconSize.isFinite ? min(max(iconSize, MyDockSettings.sizes.lowerBound), MyDockSettings.sizes.upperBound) : my.iconSize

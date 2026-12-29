@@ -568,12 +568,10 @@ struct MyDockPage: View {
             HStack {
                 Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }
                 Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
+                    .disabled(my.entries.count >= MyDockSettings.maxEntries)
                 Spacer()
                 Button(L("Start again…")) {
-                    if Self.confirmStartAgain() {
-                        settings.change { $0.myDock.isFilled = false }
-                        MyDock.shared.turnOn()
-                    }
+                    if Self.confirmStartAgain() { MyDock.shared.startAgain() }
                 }
                 .help(L("Start again with the apps of the real Dock"))
             }
