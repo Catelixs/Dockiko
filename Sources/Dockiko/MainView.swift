@@ -336,6 +336,8 @@ struct RealDockPage: View {
                 }
             }
         }
+        .disabled(dock.myDockHides)
+        .id("hiding")
         Card(title: L("Apps and windows")) {
             SwitchRow(L("Show recent apps"), help: L("Apps you used lately, in an extra part of the Dock."), $dock.draft.showsRecents)
             SwitchRow(L("Bounce when an app opens"), $dock.draft.bouncesOnOpen)

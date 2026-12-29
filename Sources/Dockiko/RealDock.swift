@@ -54,6 +54,9 @@ struct RealDockValues: Equatable {
 
     static let sizes = 16.0...128.0
 
+    /// How the Dock hides: while My Dock hides it, only My Dock changes these.
+    static let hidingKeys = ["autohide", "autohide-delay", "autohide-time-modifier"]
+
     /// Every key Dockiko may ever write. "Back to my old Dock" puts exactly these back.
     static let keys = ["tilesize", "magnification", "largesize", "orientation", "autohide", "autohide-delay",
                        "autohide-time-modifier", "mineffect", "show-recents", "minimize-to-application", "launchanim"]
@@ -79,7 +82,8 @@ struct RealDockValues: Equatable {
         magnifiedSize = number("largesize", Self.sizes) ?? magnifiedSize
         edge = (read("orientation") as? String).flatMap(DockEdge.init) ?? edge
         autohide = flag("autohide") ?? autohide
-        hideDelay = number("autohide-delay", 0...5) ?? hideDelay
+        // My Dock's own hiding waits 1000 s: that is no wait anyone chose, so the page shows the normal one.
+        if let wait = (read("autohide-delay") as? NSNumber)?.doubleValue, wait.isFinite, (0...5).contains(wait) { hideDelay = wait }
         hideDuration = number("autohide-time-modifier", 0...5) ?? hideDuration
         minimizeEffect = (read("mineffect") as? String).flatMap(MinimizeEffect.init) ?? minimizeEffect
         showsRecents = flag("show-recents") ?? showsRecents
@@ -135,6 +139,8 @@ final class RealDock: ObservableObject {
     @Published private(set) var spacers = 0
     @Published private(set) var backupDate: Date?
     @Published var message: String?
+    /// My Dock hides this Dock now: its hiding belongs to My Dock, and Apply leaves it alone.
+    @Published var myDockHides = false
     /// The Dock is restarting; a second restart would only make it flicker.
     @Published private(set) var isBusy = false
 
@@ -197,7 +203,8 @@ final class RealDock: ObservableObject {
     /// Writes what changed and restarts the Dock once.
     func apply() {
         guard hasChanges, !isBusy else { return }
-        let changes = draft.changes(from: current)
+        var changes = draft.changes(from: current)
+        if myDockHides { for key in RealDockValues.hidingKeys { changes[key] = nil } }
         // A slider moved by less than one step: the Dock would restart for nothing.
         guard !changes.isEmpty else { draft = current; return }
         guard keepOriginal() else { return }

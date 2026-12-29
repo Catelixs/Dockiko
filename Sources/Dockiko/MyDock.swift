@@ -391,7 +391,14 @@ final class MyDock: ObservableObject {
     }
 
     private func update(_ new: MyDockSettings) {
-        // Hiding the real Dock is its own auto-hide setting, put back as it was.
+        realDockPart(new)
+        if new.isOn { show() } else { hide() }
+        watchEdge(new.isOn && new.autoHides)
+        rebuild()
+    }
+
+    /// Hiding the real Dock is its own auto-hide setting, put back as it was.
+    func realDockPart(_ new: MyDockSettings) {
         let real = RealDock.shared
         if new.isOn && new.hidesRealDock {
             if new.realHidingBefore == nil, !AppInfo.isTest {
@@ -406,29 +413,32 @@ final class MyDock: ObservableObject {
         } else if new.oldAutohideBefore != nil || new.realHidingBefore != nil {
             let before = new.realHidingBefore ?? RealHiding(autohide: new.oldAutohideBefore ?? false, delay: AppInfo.isTest ? nil : real.hiding.delay)
             changeRealDock(before)
-            DispatchQueue.main.async { self.settings.change { $0.myDock.oldAutohideBefore = nil } }
-            DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = nil } }
-        } else {
+            DispatchQueue.main.async { self.settings.change { $0.myDock.oldAutohideBefore = nil; $0.myDock.realHidingBefore = nil } }
+        } else if pendingWish?.isForMyDock == true {
+            // Hiding is no longer wanted. A wish to bring the real Dock back stays: clearing "before" above
+            // comes here too, and must never cancel the way back.
             changeRealDock(nil)
         }
-        if new.isOn { show() } else { hide() }
-        watchEdge(new.isOn && new.autoHides)
-        rebuild()
+        real.myDockHides = new.isOn && new.hidesRealDock
     }
 
     private var pendingRealDock: DispatchWorkItem?
+    /// What the waiting change will do; nil when nothing waits.
+    private(set) var pendingWish: RealHiding?
 
     /// Dockiko quits. The real Dock it hid comes back as it was; the next start hides it again.
     func quitting() {
-        let waiting = pendingRealDock
+        let waiting = pendingWish
         pendingRealDock?.cancel()
         pendingRealDock = nil
+        pendingWish = nil
         guard !AppInfo.isTest else { return }
         let o = settings.values.myDock
         if o.isOn && o.hidesRealDock, let before = o.realHidingBefore {
             RealDock.shared.putBack(before)
-        } else if let waiting, !RealDock.shared.isBusy {
-            waiting.perform()
+        } else if let waiting {
+            // Also while the Dock restarts: after the quit nobody would ask again.
+            RealDock.shared.putBack(waiting)
         }
     }
 
@@ -437,8 +447,14 @@ final class MyDock: ObservableObject {
     private func changeRealDock(_ wanted: RealHiding?) {
         pendingRealDock?.cancel()
         pendingRealDock = nil
+        pendingWish = wanted
+        // A test copy only remembers the wish (the self-test looks at it) and never touches the real Dock.
         guard let wanted, !AppInfo.isTest else { return }
-        let item = DispatchWorkItem { RealDock.shared.set(wanted) }
+        let item = DispatchWorkItem { [weak self] in
+            self?.pendingRealDock = nil
+            self?.pendingWish = nil
+            RealDock.shared.set(wanted)
+        }
         pendingRealDock = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: item)
     }

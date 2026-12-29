@@ -267,12 +267,47 @@ enum SelfTest {
         domain.sync()
         check("hiding for My Dock: auto-hide on, and a wait so long it never comes up", (domain.read("autohide") as? Bool) == true
               && (domain.read("autohide-delay") as? Double) == 1000 && restarts == quitBefore + 1)
+        dock.reload()
+        check("the page never shows My Dock's long wait as 5 seconds", dock.current.hideDelay == 0.5 && dock.current.autohide)
+        dock.myDockHides = true
+        dock.draft.autohide = false
+        dock.draft.hideDelay = 0.5
+        dock.draft.size = 50
+        dock.apply()
+        domain.sync()
+        check("Apply leaves My Dock's hiding alone and writes the rest", (domain.read("autohide") as? Bool) == true
+              && (domain.read("autohide-delay") as? Double) == 1000 && (domain.read("tilesize") as? Int) == 50)
+        dock.myDockHides = false
+        domain.write("tilesize", 40)
+        let quitBefore2 = restarts
         check("a wait that long is never taken as the old one", RealHiding.forMyDock.isForMyDock && !RealHiding(autohide: true, delay: 0.5).isForMyDock)
         dock.putBack(RealHiding(autohide: false, delay: nil))
         check("quitting puts the hidden Dock back, with one restart", (domain.read("autohide") as? Bool) == false
-              && domain.read("autohide-delay") == nil && restarts == quitBefore + 2)
+              && domain.read("autohide-delay") == nil && restarts == quitBefore2 + 1)
         dock.putBack(RealHiding(autohide: false, delay: nil))
-        check("nothing to put back restarts nothing", restarts == quitBefore + 2)
+        check("nothing to put back restarts nothing", restarts == quitBefore2 + 1)
+
+        // Turning "hide the real Dock" off: the way back waits a moment, and clearing "before" may not cancel it.
+        let my = MyDock.shared
+        var o = MyDockSettings()
+        o.isOn = true
+        o.hidesRealDock = true
+        my.realDockPart(o)
+        check("hiding the real Dock is asked", my.pendingWish == .forMyDock)
+        let old = RealHiding(autohide: false, delay: 0.3)
+        o.realHidingBefore = old
+        o.hidesRealDock = false
+        my.realDockPart(o)
+        check("switched off: the real Dock is asked back as it was", my.pendingWish == old)
+        o.realHidingBefore = nil
+        my.realDockPart(o)
+        check("clearing what was before never cancels the way back", my.pendingWish == old)
+        o.hidesRealDock = true
+        my.realDockPart(o)
+        o.hidesRealDock = false
+        my.realDockPart(o)
+        check("hiding switched off quickly is cancelled", my.pendingWish == nil)
+        my.quitting()
 
         let none = RealDock(domain: domain, backupFile: folder.appendingPathComponent("none.plist")) {}
         none.restoreOriginal()
