@@ -5,6 +5,8 @@ struct DockProfile: Codable, Equatable, Identifiable {
     var id = UUID()
     var name: String
     var dock: DockFile
+    /// When this profile comes by itself (with "Switch by itself" on).
+    var rule = ProfileRule()
 
     init(name: String, dock: DockFile) {
         (self.name, self.dock) = (name, dock)
@@ -15,6 +17,7 @@ struct DockProfile: Codable, Equatable, Identifiable {
         id = c.value(.id, UUID())
         name = c.value(.name, "")
         dock = try c.decode(DockFile.self, forKey: .dock)
+        rule = c.value(.rule, ProfileRule())
     }
 }
 
@@ -62,6 +65,7 @@ enum Profiles {
     static func remove(_ id: UUID, in prefs: inout Preferences) {
         prefs.profiles.removeAll { $0.id == id }
         if prefs.activeProfile == id { prefs.activeProfile = nil }
+        if prefs.otherwiseProfile == id { prefs.otherwiseProfile = nil }
     }
 
     /// Asks for a name in a small window. Nil when the user cancels.
@@ -80,5 +84,95 @@ enum Profiles {
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let clean = cleanName(field.stringValue)
         return clean.isEmpty ? nil : clean
+    }
+}
+
+/// When a profile comes by itself: while one of its apps is in front, or between two times.
+struct ProfileRule: Codable, Hashable {
+    static let maxApps = 10
+    /// Bundle IDs of apps; while one of them is in front, this profile is used.
+    var apps: [String] = []
+    /// Between these times (minutes after midnight); nil: no time. "From" later than "to" goes over midnight.
+    var from: Int?
+    var to: Int?
+    /// Only Monday to Friday.
+    var weekdaysOnly = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        apps = Array(c.value(.apps, [String]()).filter { !$0.isEmpty && $0.count < 200 }.prefix(Self.maxApps))
+        let day = 0..<(24 * 60)
+        from = c.value(.from, nil as Int?).flatMap { day.contains($0) ? $0 : nil }
+        to = c.value(.to, nil as Int?).flatMap { day.contains($0) ? $0 : nil }
+        if from == nil || to == nil { (from, to) = (nil, nil) }
+        weekdaysOnly = c.value(.weekdaysOnly, false)
+    }
+
+    var isEmpty: Bool { apps.isEmpty && from == nil }
+
+    /// Within the time of this rule.
+    func fits(_ date: Date, calendar: Calendar = .current) -> Bool {
+        guard let from, let to else { return false }
+        let parts = calendar.dateComponents([.hour, .minute, .weekday], from: date)
+        if weekdaysOnly, let day = parts.weekday, day == 1 || day == 7 { return false }
+        let now = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        return from <= to ? (now >= from && now < to) : (now >= from || now < to)
+    }
+}
+
+/// Switches profiles by themselves. Only when the situation changes (another app in front, another time): a profile you
+/// chose by hand stays until then. No permission needed: only which app is in front and what time it is.
+final class AutoProfiles {
+    static let shared = AutoProfiles()
+    private var lastWanted: UUID??
+    private var observer: Any?
+    private var timer: Timer?
+    private var pending: DispatchWorkItem?
+
+    /// Which profile fits now: an app rule first (it is the more precise one), then a time rule, then "otherwise".
+    static func wanted(_ prefs: Preferences, front: String?, now: Date, calendar: Calendar = .current) -> UUID? {
+        if let front, let byApp = prefs.profiles.first(where: { $0.rule.apps.contains(front) }) { return byApp.id }
+        if let byTime = prefs.profiles.first(where: { $0.rule.fits(now, calendar: calendar) }) { return byTime.id }
+        return prefs.otherwiseProfile.flatMap { id in prefs.profiles.contains { $0.id == id } ? id : nil }
+    }
+
+    func start() {
+        guard observer == nil else { return }
+        observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.soon()
+        }
+        let minute = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.check() }
+        minute.tolerance = 10
+        timer = minute
+        check()
+    }
+
+    /// A moment after switching apps, so quickly going through several apps switches once.
+    private func soon() {
+        pending?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.check() }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
+    }
+
+    func check(now: Date = Date()) {
+        let settings = AppSettings.shared, prefs = settings.values
+        guard prefs.autoProfiles, !prefs.profiles.isEmpty else { lastWanted = nil; return }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        // Dockiko's own window in front changes nothing: you are choosing something there.
+        guard front != Bundle.main.bundleIdentifier else { return }
+        let wanted = Self.wanted(prefs, front: front, now: now)
+        // Only on a change of situation, so a profile chosen by hand stays.
+        guard lastWanted == nil || lastWanted! != wanted else { return }
+        lastWanted = .some(wanted)
+        if let wanted, wanted != prefs.activeProfile { settings.change { Profiles.use(wanted, in: &$0) } }
+    }
+
+    /// The switch was turned on or the rules changed: look again from the start.
+    func reset() {
+        lastWanted = nil
+        check()
     }
 }

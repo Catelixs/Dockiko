@@ -84,6 +84,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         MyDock.shared.start()
         Search.shared.start()
+        // Profiles that switch by themselves: never in a test copy, where it could follow the apps of the person testing.
+        if !AppInfo.isTest {
+            AutoProfiles.shared.start()
+            settings.$values.map { [$0.autoProfiles ? 1 : 0] + $0.profiles.map(\.rule.hashValue) + [$0.otherwiseProfile?.hashValue ?? 0] }
+                .removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { _ in AutoProfiles.shared.reset() }.store(in: &subscriptions)
+        }
         // A copy of the settings each day; a Mac that stays on gets one every new day too.
         Backups.makeIfNeeded(from: settings.file)
         backupTimer = Timer.scheduledTimer(withTimeInterval: 3 * 3600, repeats: true) { _ in Backups.makeIfNeeded(from: AppSettings.shared.file) }

@@ -85,6 +85,10 @@ struct Preferences: Codable, Equatable {
     var dockLocked = false
     /// A shortcut that shows and hides My Dock.
     var myDockKey = MyDockKey.off
+    /// Profiles switch by themselves, by their rules.
+    var autoProfiles = false
+    /// The profile when no rule fits; nil: stay with the one in use.
+    var otherwiseProfile: UUID?
 
     init() {}
 
@@ -108,6 +112,9 @@ struct Preferences: Codable, Equatable {
         calm = c.value(.calm, d.calm)
         dockLocked = c.value(.dockLocked, d.dockLocked)
         myDockKey = c.value(.myDockKey, d.myDockKey)
+        autoProfiles = c.value(.autoProfiles, d.autoProfiles)
+        otherwiseProfile = c.value(.otherwiseProfile, d.otherwiseProfile)
+        if let other = otherwiseProfile, !profiles.contains(where: { $0.id == other }) { otherwiseProfile = nil }
     }
 }
 

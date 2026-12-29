@@ -453,7 +453,9 @@ struct DockEditorPreview: View {
             HStack(spacing: 8) {
                 ForEach(my.entries) { entry in
                     Group {
-                        if let space = entry.space {
+                        if let place = entry.place {
+                            AppIcon(path: place).opacity(Places.isFolder(place) ? 1 : 0.35)
+                        } else if let space = entry.space {
                             if space == .label { Text(entry.name).font(.caption.weight(.semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7)) }
                             else if space == .line { Rectangle().fill((dark ? Color.white : Color.black).opacity(0.3)).frame(width: 2, height: 24) }
                             else { Color.clear }
@@ -627,6 +629,17 @@ struct MyDockPage: View {
                 Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }
                 Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
                     .disabled(my.entries.count >= MyDockSettings.maxEntries)
+                Menu(L("Add a folder of the Mac")) {
+                    ForEach(Places.suggestions.filter(Places.isFolder), id: \.self) { folder in
+                        Button(FileManager.default.displayName(atPath: folder)) { MyDock.shared.add([URL(fileURLWithPath: folder)]) }
+                            .disabled(my.entries.contains { $0.place == folder })
+                    }
+                    Divider()
+                    Button(L("Choose a folder…")) { if let url = Self.chooseFolder() { MyDock.shared.add([url]) } }
+                }
+                .fixedSize()
+                .disabled(my.entries.count >= MyDockSettings.maxEntries)
+                .help(L("A folder such as Downloads: click it in My Dock to see its files."))
                 Menu(L("Add a space")) {
                     ForEach(SpaceKind.allCases) { kind in Button(kind.title) { MyDock.shared.addSpace(kind, name: kind == .label ? L("Group") : "") } }
                 }
@@ -722,7 +735,11 @@ struct MyDockPage: View {
     @ViewBuilder private func entryRow(_ entry: DockEntry) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                if entry.space == .label {
+                if let place = entry.place {
+                    AppIcon(path: place).frame(width: 28, height: 28)
+                    Text(entry.name)
+                    Text(Places.isFolder(place) ? (place as NSString).abbreviatingWithTildeInPath : L("(not found)")).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                } else if entry.space == .label {
                     Image(systemName: "textformat").font(.system(size: 16)).foregroundColor(.secondary).frame(width: 28)
                     TextField(L("Name of the label"), text: Binding(get: { entry.name }, set: { new in rename(entry.id, String(new.prefix(30))) }))
                         .textFieldStyle(.roundedBorder).frame(maxWidth: 200)
@@ -782,6 +799,16 @@ struct MyDockPage: View {
         alert.addButton(withTitle: L("Start again"))
         alert.addButton(withTitle: L("Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    static func chooseFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+        panel.prompt = L("Add")
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     static func chooseApps() -> [URL]? {
@@ -947,6 +974,7 @@ struct SettingsPage: View {
 /// Switch between saved versions of My Dock, for example Work and Free time.
 struct ProfilesCard: View {
     @ObservedObject var settings: AppSettings
+    @Local private var editing: UUID?
 
     var body: some View {
         let s = settings.values
@@ -984,6 +1012,27 @@ struct ProfilesCard: View {
                     Spacer()
                 }
                 Text(L("Also from the menu bar icon and the search bar: type the name of a profile.")).font(.caption).foregroundColor(.secondary)
+                Divider()
+                SwitchRow(L("Switch profiles by themselves"), help: L("For example Work from 9 to 5, or Games while a game is in front. A profile you choose yourself stays until another app comes in front or the time changes. Dockiko only looks at which app is in front and what time it is; nothing is kept or counted."),
+                          settings.binding(\.autoProfiles))
+                if s.autoProfiles {
+                    ForEach(s.profiles) { profile in
+                        HStack {
+                            Text(profile.name).frame(minWidth: 90, alignment: .leading)
+                            Text(ProfileRuleEditor.summary(profile.rule)).font(.callout).foregroundColor(.secondary).lineLimit(1)
+                            Spacer()
+                            Button(L("Change…")) { editing = profile.id }
+                                .popover(isPresented: Binding(get: { editing == profile.id }, set: { if !$0 { editing = nil } })) {
+                                    ProfileRuleEditor(settings: settings, id: profile.id)
+                                }
+                        }
+                    }
+                    Picker(L("When nothing fits"), selection: settings.binding(\.otherwiseProfile)) {
+                        Text(L("Stay with the profile in use")).tag(UUID?.none)
+                        ForEach(s.profiles) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                    .frame(maxWidth: 420)
+                }
             }
         }
     }
@@ -1045,5 +1094,92 @@ struct BackupsCard: View {
             }
         }
         .onAppear { copies = Backups.list() }
+    }
+}
+
+/// When one profile comes by itself: its apps, and a time.
+struct ProfileRuleEditor: View {
+    @ObservedObject var settings: AppSettings
+    let id: UUID
+
+    static func summary(_ rule: ProfileRule) -> String {
+        var parts: [String] = []
+        if !rule.apps.isEmpty { parts.append(L("with %@", rule.apps.map(name).joined(separator: ", "))) }
+        if let from = rule.from, let to = rule.to {
+            parts.append(L("from %@ to %@", time(from), time(to)) + (rule.weekdaysOnly ? " " + L("on weekdays") : ""))
+        }
+        return parts.isEmpty ? L("Only by hand") : parts.joined(separator: " · ")
+    }
+
+    static func name(_ bundleID: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { Apps.name(of: $0.path) } ?? bundleID
+    }
+
+    static func time(_ minutes: Int) -> String { String(format: "%d:%02d", minutes / 60, minutes % 60) }
+
+    private var rule: ProfileRule { settings.values.profiles.first { $0.id == id }?.rule ?? ProfileRule() }
+
+    private func change(_ body: (inout ProfileRule) -> Void) {
+        settings.change { prefs in
+            guard let i = prefs.profiles.firstIndex(where: { $0.id == id }) else { return }
+            body(&prefs.profiles[i].rule)
+        }
+    }
+
+    private func add(_ url: URL) {
+        guard let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
+        change { rule in if !rule.apps.contains(bundleID) && rule.apps.count < ProfileRule.maxApps { rule.apps.append(bundleID) } }
+    }
+
+    /// A time as a date of today, for the time picker.
+    private func clock(_ key: WritableKeyPath<ProfileRule, Int?>, _ fallback: Int) -> Binding<Date> {
+        Binding(get: {
+            Calendar.current.startOfDay(for: Date()).addingTimeInterval(Double((rule[keyPath: key] ?? fallback) * 60))
+        }, set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            change { $0[keyPath: key] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0) }
+        })
+    }
+
+    var body: some View {
+        let r = rule, name = settings.values.profiles.first { $0.id == id }?.name ?? ""
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("When does “%@” come by itself?", name)).font(.headline)
+            Text(L("While one of these apps is in front:")).font(.callout)
+            if r.apps.isEmpty { Text(L("No apps yet.")).font(.caption).foregroundColor(.secondary) }
+            ForEach(r.apps, id: \.self) { bundleID in
+                HStack {
+                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) { AppIcon(path: url.path).frame(width: 20, height: 20) }
+                    Text(Self.name(bundleID))
+                    Spacer()
+                    Button { change { $0.apps.removeAll { $0 == bundleID } } } label: { Image(systemName: "xmark.circle") }
+                        .buttonStyle(.borderless).accessibilityLabel(L("Remove"))
+                }
+            }
+            Menu(L("Add an app")) {
+                let open = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+                ForEach(open, id: \.processIdentifier) { app in
+                    if let url = app.bundleURL { Button(app.localizedName ?? Apps.name(of: url.path)) { add(url) } }
+                }
+                Divider()
+                Button(L("Choose an app…")) { MyDockPage.chooseApps()?.forEach(add) }
+            }
+            .fixedSize()
+            .disabled(r.apps.count >= ProfileRule.maxApps)
+            Divider()
+            Toggle(L("Between two times"), isOn: Binding(get: { r.from != nil }, set: { on in change { $0.from = on ? 9 * 60 : nil; $0.to = on ? 17 * 60 : nil } }))
+                .toggleStyle(.switch)
+            if r.from != nil {
+                HStack {
+                    DatePicker(L("From"), selection: clock(\.from, 9 * 60), displayedComponents: .hourAndMinute)
+                    DatePicker(L("to"), selection: clock(\.to, 17 * 60), displayedComponents: .hourAndMinute)
+                }
+                .fixedSize()
+                Toggle(L("Only Monday to Friday"), isOn: Binding(get: { r.weekdaysOnly }, set: { on in change { $0.weekdaysOnly = on } }))
+            }
+            Text(L("An app wins over a time. Times that go past midnight work too.")).font(.caption).foregroundColor(.secondary)
+        }
+        .padding(18)
+        .frame(width: 360)
     }
 }

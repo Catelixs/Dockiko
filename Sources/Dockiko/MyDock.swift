@@ -69,13 +69,20 @@ struct DockEntry: Codable, Identifiable, Equatable {
     var apps: [String] = []
     /// Room between apps; nil for an app or a folder.
     var space: SpaceKind?
+    /// A folder of the Mac, such as Downloads: its files show in a menu. Nil for anything else.
+    var place: String?
 
-    var isFolder: Bool { path == nil && space == nil }
+    var isFolder: Bool { path == nil && space == nil && place == nil }
     /// What to call it in a list or a menu.
     var title: String { space == .label ? (name.isEmpty ? L("Label") : name) : space?.title ?? name }
 
     static func app(_ path: String) -> DockEntry { DockEntry(name: Apps.name(of: path), path: path) }
     static func folder(_ name: String, _ apps: [String] = []) -> DockEntry { DockEntry(name: name, path: nil, apps: apps) }
+    static func place(_ folder: String) -> DockEntry {
+        var entry = DockEntry(name: FileManager.default.displayName(atPath: folder), path: nil)
+        entry.place = folder
+        return entry
+    }
     static func spacer(_ kind: SpaceKind, _ name: String = "") -> DockEntry { DockEntry(name: kind == .label ? name : "", path: nil, space: kind) }
 
     init(id: UUID = UUID(), name: String, path: String?, apps: [String] = [], space: SpaceKind? = nil) {
@@ -89,6 +96,8 @@ struct DockEntry: Codable, Identifiable, Equatable {
         path = c.value(.path, nil as String?)
         apps = Array(c.value(.apps, [String]()).prefix(200))
         space = c.value(.space, nil as SpaceKind?)
+        place = c.value(.place, nil as String?).flatMap(Places.clean)
+        if place != nil { (path, apps, space) = (nil, [], nil) }
         // A space is only room (a label only has its name): never an app or a folder at the same time.
         if let space { (path, apps) = (nil, []); if space != .label { name = "" } else { name = String(name.prefix(30)) } }
     }
@@ -615,7 +624,10 @@ final class MyDock: ObservableObject {
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         let runningPaths = Set(running.compactMap { $0.bundleURL?.path })
         for entry in o.entries {
-            if let path = entry.path {
+            if let place = entry.place {
+                guard Places.isFolder(place) else { continue }
+                list.append(DockTile(id: entry.id.uuidString, entry: entry, path: nil, name: entry.name))
+            } else if let path = entry.path {
                 guard Apps.exists(path) else { continue }
                 list.append(DockTile(id: entry.id.uuidString, entry: entry, path: path, name: entry.name, isRunning: runningPaths.contains(path)))
             } else {
@@ -849,6 +861,10 @@ final class MyDock: ObservableObject {
     // MARK: Clicking
 
     func click(_ tile: DockTile, from view: NSView? = nil) {
+        if let place = tile.entry?.place {
+            Places.showMenu(place)
+            return
+        }
         if let entry = tile.entry, entry.isFolder {
             showFolder(entry)
             return
@@ -1005,10 +1021,15 @@ final class MyDock: ObservableObject {
     /// Apps dropped on the bar or chosen in the window.
     func add(_ urls: [URL]) {
         let apps = urls.filter { $0.pathExtension == "app" }.map(\.path)
-        guard !apps.isEmpty else { return }
+        // A folder dropped on My Dock becomes a favourite folder.
+        let folders = urls.filter { $0.pathExtension != "app" }.compactMap { Places.clean($0.path) }.filter(Places.isFolder)
+        guard !apps.isEmpty || !folders.isEmpty else { return }
         settings.change { prefs in
             for path in apps where !prefs.myDock.entries.contains(where: { $0.path == path }) && prefs.myDock.entries.count < MyDockSettings.maxEntries {
                 prefs.myDock.entries.append(.app(path))
+            }
+            for folder in folders where !prefs.myDock.entries.contains(where: { $0.place == folder }) && prefs.myDock.entries.count < MyDockSettings.maxEntries {
+                prefs.myDock.entries.append(.place(folder))
             }
         }
     }
@@ -1199,12 +1220,16 @@ struct TileView: View {
             .contentShape(Rectangle())
             .onHover { inside in
                 if inside { dock.hoverScreen = screen; dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
+                // Ready before the right-click: the recent files of this app.
+                if inside, let path = tile.path { RecentFiles.shared.refresh(path) }
             }
             .onTapGesture { dock.click(tile) }
             .onDrop(of: [.fileURL], isTargeted: Binding(get: { dock.hovered == tile.id }, set: { inside in
                 if inside { dock.hoverScreen = screen; dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
             })) { providers in
-                if let path = tile.path {
+                if tile.entry?.place != nil {
+                    return false
+                } else if let path = tile.path {
                     Self.urls(from: providers) { dock.drop($0, on: path) }
                 } else if let folder = tile.entry?.id, !dock.isLocked {
                     Self.urls(from: providers) { dock.drop($0, into: folder) }
@@ -1247,7 +1272,9 @@ struct TileView: View {
     }
 
     @ViewBuilder private func icon(_ side: Double) -> some View {
-        if let path = tile.path {
+        if let place = tile.entry?.place {
+            AppIcon(path: place)
+        } else if let path = tile.path {
             AppIcon(path: path)
         } else if let entry = tile.entry {
             FolderIcon(entry: entry, side: side, dark: dark)
@@ -1257,6 +1284,14 @@ struct TileView: View {
     @ViewBuilder private var menu: some View {
         if let path = tile.path {
             Button(L("Open")) { Apps.open(path) }
+            let recent = RecentFiles.shared.files(for: path)
+            if !recent.isEmpty {
+                Menu(L("Recent files")) {
+                    ForEach(recent, id: \.self) { url in
+                        Button(FileManager.default.displayName(atPath: url.path)) { dock.drop([url], on: path) }
+                    }
+                }
+            }
             Button(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
             if tile.isRunning, let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == path }) {
                 Button(L("Quit")) { app.terminate() }
@@ -1266,6 +1301,9 @@ struct TileView: View {
                 if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
                 else { Button(L("Keep in My Dock")) { dock.keep(path) } }
             }
+        } else if let place = tile.entry?.place, let entry = tile.entry {
+            Button(L("Open in Finder")) { NSWorkspace.shared.open(URL(fileURLWithPath: place)) }
+            if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
         } else if let entry = tile.entry {
             Button(L("Open folder")) { dock.showFolder(entry) }
             if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }

@@ -85,6 +85,7 @@ struct DockFile: Codable, Equatable {
         // Each app once: twice the same app would give two tiles with one name, and removing one removed both.
         var seen = Set<String>()
         my.entries = entries.compactMap { entry -> DockEntry? in
+            if let place = entry.place { return Places.clean(place).map(DockEntry.place) }
             if let space = entry.space { return .spacer(space, String(entry.name.prefix(30))) }
             if let path = entry.path {
                 return isApp(path) && seen.insert(path).inserted ? DockEntry(name: entry.name.isEmpty ? Apps.name(of: path) : entry.name, path: path) : nil
@@ -131,7 +132,10 @@ extension MyDock {
         panel.prompt = L("Save")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try DockFile(AppSettings.shared.values.myDock).data().write(to: url, options: .atomic)
+            // Favourite folders stay out: their places say something about this Mac (such as your name).
+            var file = DockFile(AppSettings.shared.values.myDock)
+            file.entries.removeAll { $0.place != nil }
+            try file.data().write(to: url, options: .atomic)
             ViewState.shared.message = L("My Dock is saved. Someone else can open the file with Import a Dock.")
         } catch {
             ViewState.shared.message = L("My Dock could not be saved there. Try another folder.")

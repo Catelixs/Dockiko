@@ -31,6 +31,7 @@ enum SelfTest {
         myDockLimits()
         customise()
         smallThings(folder)
+        placesAndRules(folder)
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
@@ -620,6 +621,71 @@ enum SelfTest {
               && SettingsPlace.find("hiding").first?.id == "hiding" && SettingsPlace.find("zzzz").isEmpty && SettingsPlace.find("   ").isEmpty)
         check("every place in the settings is different", Set(SettingsPlace.all.map(\.id)).count == SettingsPlace.all.count)
         check("a whole page typed in does no harm", SettingsPlace.find(String(repeating: "a", count: 100_000)).isEmpty)
+    }
+
+    /// Favourite folders, recent files and profiles that switch by themselves.
+    private static func placesAndRules(_ folder: URL) {
+        let settings = AppSettings.shared, my = MyDock.shared, kept = settings.values
+        defer { settings.change { $0 = kept } }
+        // Favourite folders.
+        let place = folder.appendingPathComponent("Fav", isDirectory: true)
+        try? FileManager.default.createDirectory(at: place.appendingPathComponent("Inside"), withIntermediateDirectories: true)
+        for n in 0..<70 { FileManager.default.createFile(atPath: place.appendingPathComponent("file \(n).txt").path, contents: Data()) }
+        FileManager.default.createFile(atPath: place.appendingPathComponent(".hidden").path, contents: Data())
+        let found = Places.items(in: place.path)
+        check("a favourite folder shows at most \(Places.maxItems) items, without hidden files", found?.items.count == Places.maxItems && found?.more == true
+              && found?.items.contains { $0.lastPathComponent == ".hidden" } == false)
+        check("a folder Dockiko may not read gives nothing, never a crash", Places.items(in: "/nothing/here") == nil)
+        check("only a clean place is a favourite folder", Places.clean("/a/../etc") == nil && Places.clean("relative") == nil && Places.clean("/Users/x/") == "/Users/x")
+        check("an app is no favourite folder", !Places.isFolder("/System/Applications/Notes.app") && Places.isFolder(place.path))
+        settings.change { $0.myDock.entries = [] ; $0.dockLocked = false }
+        my.add([place, place, URL(fileURLWithPath: "/System/Applications/Notes.app")])
+        check("a folder dropped on My Dock becomes a favourite folder, once", settings.values.myDock.entries.filter { $0.place == place.path }.count == 1
+              && settings.values.myDock.entries.count == 2)
+        my.rebuild()
+        check("a favourite folder gets a tile, and a click is no app", my.tiles.contains { $0.entry?.place == place.path && $0.path == nil })
+        let odd = #"{"name": "x", "place": "/tmp/../etc", "path": "/Applications/A.app"}"#
+        check("a place with a way around is refused", (try? JSONDecoder().decode(DockEntry.self, from: Data(odd.utf8)))?.place == nil)
+        let both = #"{"name": "x", "place": "/Users", "path": "/Applications/A.app", "apps": ["/B.app"]}"#
+        let entry = try? JSONDecoder().decode(DockEntry.self, from: Data(both.utf8))
+        check("a favourite folder is never an app or a group at the same time", entry?.place == "/Users" && entry?.path == nil && entry?.apps.isEmpty == true && entry?.isFolder == false)
+        var back = MyDockSettings()
+        (try? DockFile.read(DockFile(settings.values.myDock).data()))?.apply(to: &back)
+        check("a profile keeps its favourite folders", back.entries.contains { $0.place == place.path })
+        // Recent files.
+        check("only clean kinds go to Spotlight", RecentFiles.isSafeType("public.plain-text") && !RecentFiles.isSafeType("x\" || true") && !RecentFiles.isSafeType(""))
+        check("too general kinds are left out", !RecentFiles.types(of: "/System/Applications/TextEdit.app").contains("public.data")
+              && RecentFiles.types(of: "/System/Applications/TextEdit.app").contains("public.plain-text"))
+        check("an app without documents asks nothing", RecentFiles.query(types: []) == nil)
+        let start = Date()
+        _ = RecentFiles.search(types: RecentFiles.types(of: "/System/Applications/TextEdit.app"))
+        check("looking for recent files is quick", Date().timeIntervalSince(start) < 3)
+        // Profiles that switch by themselves.
+        var prefs = Preferences()
+        var work = DockProfile(name: "Work", dock: DockFile(MyDockSettings())), games = DockProfile(name: "Games", dock: DockFile(MyDockSettings()))
+        let home = DockProfile(name: "Home", dock: DockFile(MyDockSettings()))
+        (work.rule.from, work.rule.to, work.rule.weekdaysOnly) = (9 * 60, 17 * 60, true)
+        games.rule.apps = ["com.example.game"]
+        prefs.profiles = [work, games, home]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        func at(_ day: Int, _ hour: Int) -> Date { calendar.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour))! }
+        // 4 January 2027 is a Monday, 9 January a Saturday.
+        check("a time rule fits on a weekday within its time", AutoProfiles.wanted(prefs, front: "com.apple.Safari", now: at(4, 10), calendar: calendar) == work.id)
+        check("not outside its time or on the weekend", AutoProfiles.wanted(prefs, front: nil, now: at(4, 18), calendar: calendar) == nil
+              && AutoProfiles.wanted(prefs, front: nil, now: at(9, 10), calendar: calendar) == nil)
+        check("an app wins over a time", AutoProfiles.wanted(prefs, front: "com.example.game", now: at(4, 10), calendar: calendar) == games.id)
+        prefs.otherwiseProfile = home.id
+        check("otherwise the chosen profile", AutoProfiles.wanted(prefs, front: nil, now: at(4, 20), calendar: calendar) == home.id)
+        var night = ProfileRule()
+        (night.from, night.to) = (22 * 60, 6 * 60)
+        check("a time over midnight works", night.fits(at(4, 23), calendar: calendar) && night.fits(at(5, 2), calendar: calendar) && !night.fits(at(5, 12), calendar: calendar))
+        let oddRule = #"{"apps": ["", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], "from": 99999, "to": 60}"#
+        let rule = try? JSONDecoder().decode(ProfileRule.self, from: Data(oddRule.utf8))
+        check("odd rules are made safe", rule?.apps.count == ProfileRule.maxApps && rule?.from == nil && rule?.to == nil)
+        settings.change { $0.profiles = [work, home]; $0.otherwiseProfile = home.id }
+        settings.change { Profiles.remove(home.id, in: &$0) }
+        check("removing the otherwise profile forgets it", settings.values.otherwiseProfile == nil)
     }
 }
 #endif
