@@ -773,6 +773,18 @@ final class MyDock: ObservableObject {
         }
     }
 
+    /// Apps dropped on a folder go into that folder; anything else is not for a folder of apps.
+    func drop(_ urls: [URL], into folder: UUID) {
+        let apps = urls.filter { $0.pathExtension == "app" }.map(\.path)
+        guard !apps.isEmpty else { return }
+        settings.change { prefs in
+            guard let index = prefs.myDock.entries.firstIndex(where: { $0.id == folder && $0.isFolder }) else { return }
+            for path in apps where !prefs.myDock.entries[index].apps.contains(path) && prefs.myDock.entries[index].apps.count < 200 {
+                prefs.myDock.entries[index].apps.append(path)
+            }
+        }
+    }
+
     /// Files dropped on an app: that app opens them, as in the real Dock. Apps dropped on an app are kept instead.
     func drop(_ urls: [URL], on path: String) {
         let apps = urls.filter { $0.pathExtension == "app" }
@@ -913,8 +925,11 @@ struct TileView: View {
             .onDrop(of: [.fileURL], isTargeted: Binding(get: { dock.hovered == tile.id }, set: { inside in
                 if inside { dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
             })) { providers in
-                guard let path = tile.path else { return false }
-                Self.urls(from: providers) { dock.drop($0, on: path) }
+                if let path = tile.path {
+                    Self.urls(from: providers) { dock.drop($0, on: path) }
+                } else if let folder = tile.entry?.id {
+                    Self.urls(from: providers) { dock.drop($0, into: folder) }
+                }
                 return true
             }
             .contextMenu { menu }

@@ -51,6 +51,8 @@ enum SelfTest {
         my.undoRemove()
         check("Put back: the folder comes back in its place, with its apps", settings.values.myDock.entries.map(\.id)[1] == games.id
               && settings.values.myDock.entries[1].apps == ["/System/Applications/Chess.app"] && my.lastRemoved == nil)
+        my.drop([URL(fileURLWithPath: "/System/Applications/Chess.app"), URL(fileURLWithPath: "/System/Applications/Maps.app"), URL(fileURLWithPath: "/tmp/a.txt")], into: games.id)
+        check("apps dropped on a folder go into it, once, and nothing else", settings.values.myDock.entries[1].apps == ["/System/Applications/Chess.app", "/System/Applications/Maps.app"])
         my.undoRemove()
         check("putting back twice does nothing more", settings.values.myDock.entries.count == 3)
 
