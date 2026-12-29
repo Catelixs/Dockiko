@@ -229,6 +229,8 @@ struct Welcome: View {
             }
             SwitchRow(L("Show My Dock"), help: L("A Dock of Dockiko itself at the bottom of the screen, with your apps. You can try it now and change it on the page My Dock."),
                       Binding(get: { settings.values.myDock.isOn }, set: { on in if on { MyDock.shared.turnOn() } else { settings.change { $0.myDock.isOn = false } } }))
+            Text(L("Or pick a look, and My Dock comes on with it:")).font(.callout)
+            LooksCard(settings: settings, turnsOn: true)
             Button(L("Done")) { settings.change { $0.knowsBasics = true } }.keyboardShortcut(.defaultAction)
         }
     }
@@ -418,21 +420,25 @@ struct DockEditorPreview: View {
             HStack(spacing: 8) {
                 ForEach(my.entries) { entry in
                     Group {
-                        if let path = entry.path {
+                        if let space = entry.space {
+                            if space == .label { Text(entry.name).font(.caption.weight(.semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7)) }
+                            else if space == .line { Rectangle().fill((dark ? Color.white : Color.black).opacity(0.3)).frame(width: 2, height: 24) }
+                            else { Color.clear }
+                        } else if let path = entry.path {
                             AppIcon(path: path).opacity(Apps.exists(path) ? 1 : 0.35)
                         } else {
                             FolderIcon(entry: entry, side: 34, dark: dark)
                         }
                     }
-                    .frame(width: 34, height: 34)
-                    .help(entry.name)
+                    .frame(width: entry.space == nil ? 34 : entry.space == .line ? 4 : entry.space == .label ? nil : 17, height: 34)
+                    .help(entry.title)
                 }
                 if my.entries.isEmpty {
                     Text(L("Empty: add apps below.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(DockBackground(theme: my.theme, corner: 14))
+            .background(MyDockBackground(my: my, corner: min(14 * my.roundness, 26)))
             .padding(.vertical, 4)
         }
         .frame(maxWidth: .infinity)
@@ -503,6 +509,9 @@ struct MyDockPage: View {
             Toggle("", isOn: Binding(get: { my.isOn }, set: { on in if on { MyDock.shared.turnOn() } else { settings.change { $0.myDock.isOn = false } } }))
                 .toggleStyle(.switch).controlSize(.large).labelsHidden().accessibilityLabel(L("My Dock"))
         }
+        Card(title: L("Ready-made looks"), subtitle: L("A whole style with one click: theme, shape and effect. Your apps stay as they are.")) {
+            LooksCard(settings: settings)
+        }
         Card(title: L("Theme"), subtitle: L("The search bar gets the same theme.")) {
             HStack(spacing: 12) {
                 ForEach(DockTheme.allCases.filter { $0 != .match || my.match != nil }) { theme in
@@ -563,7 +572,7 @@ struct MyDockPage: View {
             DockEditorPreview(settings: settings)
             OpenNowRow(entries: my.entries)
             if let removed = myDock.lastRemoved {
-                Hint(text: L("“%@” was removed from My Dock.", removed.entry.name), button: L("Put back")) { myDock.undoRemove() }
+                Hint(text: L("“%@” was removed from My Dock.", removed.entry.title), button: L("Put back")) { myDock.undoRemove() }
             }
             List {
                 ForEach(my.entries) { entry in entryRow(entry) }
@@ -576,6 +585,12 @@ struct MyDockPage: View {
                 Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }
                 Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
                     .disabled(my.entries.count >= MyDockSettings.maxEntries)
+                Menu(L("Add a space")) {
+                    ForEach(SpaceKind.allCases) { kind in Button(kind.title) { MyDock.shared.addSpace(kind, name: kind == .label ? L("Group") : "") } }
+                }
+                .fixedSize()
+                .disabled(my.entries.count >= MyDockSettings.maxEntries)
+                .help(L("Room between apps, to make groups. It comes at the end; drag it to its place."))
                 Spacer()
                 Button(L("Start again…")) {
                     if Self.confirmStartAgain() { MyDock.shared.startAgain() }
@@ -597,15 +612,19 @@ struct MyDockPage: View {
                 ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            if NSScreen.screens.count > 1 {
-                Picker(L("Screen"), selection: settings.binding(\.myDock.screen)) {
-                    Text(L("Main screen")).tag(String?.none)
-                    ForEach(NSScreen.screens.filter { !$0.key.isEmpty }, id: \.key) { screen in Text(screen.localizedName).tag(Optional(screen.key)) }
+            if NSScreen.screens.count > 1 || my.everyScreen {
+                SwitchRow(L("On every screen"), help: L("Each screen gets its own My Dock, with the same apps and look."), settings.binding(\.myDock.everyScreen))
+                if !my.everyScreen {
+                    Picker(L("Screen"), selection: settings.binding(\.myDock.screen)) {
+                        Text(L("Main screen")).tag(String?.none)
+                        ForEach(NSScreen.screens.filter { !$0.key.isEmpty }, id: \.key) { screen in Text(screen.localizedName).tag(Optional(screen.key)) }
+                    }
+                    .frame(maxWidth: 420)
                 }
-                .frame(maxWidth: 420)
             }
             SliderRow(title: L("Size of the icons"), value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(my.iconSize))")
             SwitchRow(L("Make icons bigger under the mouse"), settings.binding(\.myDock.magnifies))
+            SwitchRow(L("Names under the icons"), settings.binding(\.myDock.showsNames))
             HStack(spacing: 12) {
                 Picker(L("When an app opens"), selection: settings.binding(\.myDock.openEffect)) {
                     ForEach(OpenEffect.allCases) { Text($0.title).tag($0) }
@@ -618,17 +637,16 @@ struct MyDockPage: View {
             Text(L("When the Mac is set to reduce motion, only Glow plays.")).font(.caption).foregroundColor(.secondary)
             SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
             SwitchRow(L("Hide My Dock automatically"), help: L("My Dock slides away over the edge, and comes back when you move the mouse to that edge."),
-                      Binding(get: { my.autoHides }, set: { on in
-                // A real Dock that also hides at this edge would come up together with My Dock: it stays away then.
-                let both = on && my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge
-                settings.change { $0.myDock.autoHides = on; if both { $0.myDock.hidesRealDock = true } }
-                if both { ViewState.shared.message = L("Your real Dock now stays away too, or both would come up at the edge together. Press ⌥⌘D to show it.") }
-            }))
+                      Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
             SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Windows you make small go into their app in My Dock. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
             if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
                 Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
                      button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
             }
+            Divider()
+            MoreLookCard(settings: settings)
+            Text(L("Tip: right-click My Dock itself to change the look, the profile or the size without this window."))
+                .font(.caption).foregroundColor(.secondary)
         }
     }
 
@@ -640,7 +658,15 @@ struct MyDockPage: View {
     @ViewBuilder private func entryRow(_ entry: DockEntry) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                if let path = entry.path {
+                if entry.space == .label {
+                    Image(systemName: "textformat").font(.system(size: 16)).foregroundColor(.secondary).frame(width: 28)
+                    TextField(L("Name of the label"), text: Binding(get: { entry.name }, set: { new in rename(entry.id, String(new.prefix(30))) }))
+                        .textFieldStyle(.roundedBorder).frame(maxWidth: 200)
+                    Text(L("Label")).foregroundColor(.secondary)
+                } else if let space = entry.space {
+                    Image(systemName: space == .line ? "line.diagonal" : "arrow.left.and.right").font(.system(size: 16)).foregroundColor(.secondary).frame(width: 28)
+                    Text(space.title).foregroundColor(.secondary)
+                } else if let path = entry.path {
                     AppIcon(path: path).frame(width: 28, height: 28)
                     Text(entry.name)
                     if !Apps.exists(path) { Text(L("(not found)")).foregroundColor(.secondary) }

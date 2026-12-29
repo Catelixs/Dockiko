@@ -77,6 +77,8 @@ struct Preferences: Codable, Equatable {
     /// Saved versions of My Dock to switch between, and the one in use.
     var profiles: [DockProfile] = []
     var activeProfile: UUID?
+    /// Looks you saved yourself, next to the ready-made ones.
+    var myLooks: [DockLook] = []
 
     init() {}
 
@@ -96,6 +98,7 @@ struct Preferences: Codable, Equatable {
         profiles = Array(c.value(.profiles, [Lossy<DockProfile>]()).compactMap(\.value).prefix(Profiles.max))
         activeProfile = c.value(.activeProfile, d.activeProfile)
         if let active = activeProfile, !profiles.contains(where: { $0.id == active }) { activeProfile = nil }
+        myLooks = Array(c.value(.myLooks, [Lossy<DockLook>]()).compactMap(\.value).prefix(DockLook.maxOwn))
     }
 }
 

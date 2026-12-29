@@ -21,9 +21,20 @@ struct DockFile: Codable, Equatable {
     var match: MatchedLook?
     var own: MatchedLook
     var autoHides: Bool
+    var opacity: Double
+    var roundness: Double
+    var spacing: Double
+    var dots: DotStyle
+    var shadow: Double
+    var showsNames: Bool
+    var blur: Bool
+    var border: Double
+    var borderColour: UInt32?
 
     init(_ my: MyDockSettings) {
         (own, autoHides) = (my.own, my.autoHides)
+        (opacity, roundness, spacing, dots, shadow, showsNames) = (my.opacity, my.roundness, my.spacing, my.dots, my.shadow, my.showsNames)
+        (blur, border, borderColour) = (my.blur, my.border, my.borderColour)
         (entries, theme, edge, iconSize, magnifies, openEffect, showsRunning, match) =
             (my.entries, my.theme, my.edge, my.iconSize, my.magnifies, my.openEffect, my.showsRunning, my.match)
     }
@@ -43,6 +54,15 @@ struct DockFile: Codable, Equatable {
         match = c.value(.match, nil as MatchedLook?)
         own = c.value(.own, d.own)
         autoHides = c.value(.autoHides, d.autoHides)
+        opacity = c.value(.opacity, d.opacity)
+        roundness = c.value(.roundness, d.roundness)
+        spacing = c.value(.spacing, d.spacing)
+        dots = c.value(.dots, d.dots)
+        shadow = c.value(.shadow, d.shadow)
+        showsNames = c.value(.showsNames, d.showsNames)
+        blur = c.value(.blur, d.blur)
+        border = c.value(.border, d.border)
+        borderColour = c.value(.borderColour, nil as UInt32?)
     }
 
     enum Problem: Error { case notADock, tooBig }
@@ -65,6 +85,7 @@ struct DockFile: Codable, Equatable {
         // Each app once: twice the same app would give two tiles with one name, and removing one removed both.
         var seen = Set<String>()
         my.entries = entries.compactMap { entry -> DockEntry? in
+            if let space = entry.space { return .spacer(space, String(entry.name.prefix(30))) }
             if let path = entry.path {
                 return isApp(path) && seen.insert(path).inserted ? DockEntry(name: entry.name.isEmpty ? Apps.name(of: path) : entry.name, path: path) : nil
             }
@@ -81,6 +102,15 @@ struct DockFile: Codable, Equatable {
         my.match = match
         my.own = .own(top: own.top, bottom: own.bottom)
         my.autoHides = autoHides
+        my.opacity = MyDockSettings.clamp(opacity, MyDockSettings.opacities, else: 1)
+        my.roundness = MyDockSettings.clamp(roundness, MyDockSettings.roundnesses, else: 1)
+        my.spacing = MyDockSettings.clamp(spacing, MyDockSettings.spacings, else: 0.18)
+        my.dots = dots
+        my.shadow = MyDockSettings.clamp(shadow, MyDockSettings.shadows, else: 1)
+        my.blur = blur
+        my.border = MyDockSettings.clamp(border, MyDockSettings.borders, else: 1)
+        my.borderColour = borderColour.map { $0 & 0xFFFFFF }
+        my.showsNames = showsNames
         if my.theme == .match && my.match == nil { my.theme = .glass }
         my.isFilled = true
     }

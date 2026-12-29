@@ -29,6 +29,7 @@ enum SelfTest {
         profiles(folder)
         iconWatch(folder)
         myDockLimits()
+        customise()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
     }
@@ -504,6 +505,71 @@ enum SelfTest {
               && Date().timeIntervalSince(pageStart) < 1)
         check("every shortcut is different", Set(HotKeyChoice.allCases.map(\.modifiers)).count == HotKeyChoice.allCases.count)
         check("the apps on this Mac are found", AppIndex.read().contains { $0.name == "Finder" })
+    }
+
+    /// More to change, spaces and labels, ready-made and own looks, and a Dock on every screen.
+    private static func customise() {
+        let settings = AppSettings.shared, kept = settings.values
+        defer { settings.change { $0 = kept } }
+        // Odd values in a file are brought back within their range; a broken number gives the default.
+        let odd = #"{"opacity": 0.01, "roundness": 99, "spacing": -3, "shadow": 1e9, "border": -1, "borderColour": 4294967295, "dots": "stars"}"#
+        let read = try? JSONDecoder().decode(MyDockSettings.self, from: Data(odd.utf8))
+        let r = read ?? MyDockSettings()
+        let inRange: Bool = read != nil && r.opacity == MyDockSettings.opacities.lowerBound && r.roundness == MyDockSettings.roundnesses.upperBound
+            && r.spacing == MyDockSettings.spacings.lowerBound && r.shadow == MyDockSettings.shadows.upperBound
+        check("odd look values are kept within their range", inRange && r.border == 0 && r.borderColour == 0xFFFFFF && r.dots == .dot)
+        let plain = (try? JSONDecoder().decode(MyDockSettings.self, from: Data(#"{"isOn": true}"#.utf8))) ?? MyDockSettings()
+        let normalShape: Bool = plain.opacity == 1 && plain.roundness == 1 && plain.spacing == 0.18 && plain.shadow == 1
+        check("old settings get the normal look", plain.isOn && normalShape && plain.blur && plain.border == 1 && !plain.showsNames && !plain.everyScreen)
+        // Spaces and labels.
+        let spaceJSON = #"{"name": "x", "path": "/Applications/Evil.app", "apps": ["/A.app"], "space": "space"}"#
+        let space = try? JSONDecoder().decode(DockEntry.self, from: Data(spaceJSON.utf8))
+        check("a space is never an app or a folder at the same time", space?.path == nil && space?.apps.isEmpty == true && space?.name == "" && space?.isFolder == false)
+        let label = try? JSONDecoder().decode(DockEntry.self, from: Data(("{\"name\": \"" + String(repeating: "W", count: 80) + "\", \"space\": \"label\"}").utf8))
+        check("a label keeps a short name", label?.space == .label && label?.name.count == 30)
+        let tiles = [DockTile(id: "a", name: "A"), DockTile(id: "s", entry: .spacer(.space), name: ""), DockTile(id: "l", entry: .spacer(.line), name: ""),
+                     DockTile(id: "t", entry: .spacer(.label, "Work"), name: "")]
+        let length = MyDock.barLength(tiles: tiles, size: 40, spacing: 0.2)
+        check("a space is half an icon, a line thin, a label as wide as its name", MyDock.length(of: tiles[1], size: 40) == 20 && MyDock.length(of: tiles[2], size: 40) == 2
+              && MyDock.length(of: tiles[3], size: 40) >= 20 && MyDock.length(of: tiles[3], size: 40) <= 160 && length > 40 + 20 + 2)
+        check("a very long label never makes the bar endless", MyDock.labelWidth(String(repeating: "W", count: 500), size: 40) == 160)
+        check("more room between icons makes the bar longer", MyDock.barLength(tiles: tiles, size: 40, spacing: 0.5) > length)
+        settings.change { $0.myDock.entries = [.app("/System/Applications/Notes.app")] }
+        MyDock.shared.addSpace(.label, name: "Work")
+        MyDock.shared.addSpace(.line)
+        let file = try? DockFile.read(DockFile(settings.values.myDock).data())
+        var back = MyDockSettings()
+        file?.apply(to: &back)
+        check("spaces and labels go along in a Dock file and a profile", back.entries.map(\.space) == [nil, .label, .line] && back.entries[1].name == "Work")
+        // Looks.
+        check("ready-made looks have their own names and ids", Set(DockLook.builtIn.map(\.id)).count == DockLook.builtIn.count && DockLook.builtIn.allSatisfy { !$0.title.isEmpty })
+        let candy = DockLook.builtIn.first { $0.id == "candy" }!
+        candy.use()
+        check("a ready-made look changes the look, not the apps or the size", candy.isUsed(by: settings.values.myDock) && settings.values.myDock.entries.count == 3
+              && settings.values.myDock.theme == .own && settings.values.myDock.iconSize == kept.myDock.iconSize)
+        settings.change { $0.myDock.spacing = 0.33; $0.myDock.borderColour = 0x123456 }
+        settings.change { DockLook.saveCurrent("Mine", in: &$0) }
+        let mine = settings.values.myLooks.first
+        check("your own look is kept with all its settings", mine?.title == "Mine" && mine?.spacing == 0.33 && mine?.borderColour == 0x123456 && mine?.isOwn == true)
+        DockLook.builtIn[0].use()
+        mine?.use()
+        check("and comes back with one click", settings.values.myDock.spacing == 0.33 && settings.values.myDock.theme == .own)
+        settings.change { for n in 0..<30 { DockLook.saveCurrent("L\(n)", in: &$0) } }
+        check("at most \(DockLook.maxOwn) own looks", settings.values.myLooks.count == DockLook.maxOwn)
+        settings.change { $0.myDock.match = MatchedLook(top: 0x112233, bottom: 0x445566, dark: true); $0.myDock.theme = .match; $0.myLooks = [] }
+        settings.change { DockLook.saveCurrent("From match", in: &$0) }
+        check("a look from a match keeps its colours", settings.values.myLooks.first?.theme == .own && settings.values.myLooks.first?.own?.top == 0x112233)
+        let damaged = #"{"myLooks": [{"id": "x", "title": "Ok", "theme": "night"}, {"title": 5}, {"id": "y", "theme": "match"}]}"#
+        let prefs = try? JSONDecoder().decode(Preferences.self, from: Data(damaged.utf8))
+        check("a damaged own look never takes the others with it", prefs?.myLooks.count == 3 && prefs?.myLooks[0].theme == .night && prefs?.myLooks[2].theme == .glass)
+        settings.change { DockLook.normalShape(&$0.myDock) }
+        let d = MyDockSettings(), my = settings.values.myDock
+        check("Back to normal puts the finer settings back", my.opacity == d.opacity && my.spacing == d.spacing && my.borderColour == nil && my.shadow == d.shadow)
+        // Every screen.
+        settings.change { $0.myDock.everyScreen = true }
+        check("on every screen, every screen gets a My Dock", MyDock.shared.screensInUse.count == NSScreen.screens.count)
+        settings.change { $0.myDock.everyScreen = false }
+        check("otherwise one", MyDock.shared.screensInUse.count == min(1, NSScreen.screens.count))
     }
 }
 #endif

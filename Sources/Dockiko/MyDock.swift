@@ -46,22 +46,40 @@ struct TileMotion: Equatable {
     var glow = 0.0
 }
 
-/// One place in My Dock: an app, or a folder with apps.
+/// Room between apps in My Dock: an empty space, or a thin line.
+enum SpaceKind: String, Codable, CaseIterable, Identifiable {
+    case space, line, label
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .space: return L("Empty space")
+        case .line: return L("Line")
+        case .label: return L("Label")
+        }
+    }
+}
+
+/// One place in My Dock: an app, a folder with apps, or room between them.
 struct DockEntry: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
-    /// The app; nil for a folder.
+    /// The app; nil for a folder or a space.
     var path: String?
     /// The apps in a folder.
     var apps: [String] = []
+    /// Room between apps; nil for an app or a folder.
+    var space: SpaceKind?
 
-    var isFolder: Bool { path == nil }
+    var isFolder: Bool { path == nil && space == nil }
+    /// What to call it in a list or a menu.
+    var title: String { space == .label ? (name.isEmpty ? L("Label") : name) : space?.title ?? name }
 
     static func app(_ path: String) -> DockEntry { DockEntry(name: Apps.name(of: path), path: path) }
     static func folder(_ name: String, _ apps: [String] = []) -> DockEntry { DockEntry(name: name, path: nil, apps: apps) }
+    static func spacer(_ kind: SpaceKind, _ name: String = "") -> DockEntry { DockEntry(name: kind == .label ? name : "", path: nil, space: kind) }
 
-    init(id: UUID = UUID(), name: String, path: String?, apps: [String] = []) {
-        (self.id, self.name, self.path, self.apps) = (id, name, path, apps)
+    init(id: UUID = UUID(), name: String, path: String?, apps: [String] = [], space: SpaceKind? = nil) {
+        (self.id, self.name, self.path, self.apps, self.space) = (id, name, path, apps, space)
     }
 
     init(from decoder: Decoder) throws {
@@ -70,6 +88,22 @@ struct DockEntry: Codable, Identifiable, Equatable {
         name = String(c.value(.name, "").prefix(60))
         path = c.value(.path, nil as String?)
         apps = Array(c.value(.apps, [String]()).prefix(200))
+        space = c.value(.space, nil as SpaceKind?)
+        // A space is only room (a label only has its name): never an app or a folder at the same time.
+        if let space { (path, apps) = (nil, []); if space != .label { name = "" } else { name = String(name.prefix(30)) } }
+    }
+}
+
+/// How an open app is marked under its icon.
+enum DotStyle: String, Codable, CaseIterable, Identifiable {
+    case dot, line, none
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .dot: return L("Dot")
+        case .line: return L("Line")
+        case .none: return L("None")
+        }
     }
 }
 
@@ -100,8 +134,36 @@ struct MyDockSettings: Codable, Equatable {
     /// Your own two colours (theme Own).
     var own = MatchedLook(top: 0xFFC83D, bottom: 0xFF6A3D, dark: false)
     var followsWallpaper = true
+    // More ways to change the look ("More to change").
+    /// How much you see of the bar behind the icons: 1 is the full theme.
+    var opacity = 1.0
+    /// How round the corners are: 0 square, 1 as before, more is rounder.
+    var roundness = 1.0
+    /// Room between the icons, as a part of their size.
+    var spacing = 0.18
+    var dots = DotStyle.dot
+    /// How strong the shadow under the bar is: 0 none, 1 as before.
+    var shadow = 1.0
+    /// Blurs what is behind the bar, seen where the bar is see-through.
+    var blur = true
+    /// The edge around the bar: its thickness (0: none) and colour (nil: white, as the theme has it).
+    var border = 1.0
+    var borderColour: UInt32?
+    /// The name of each app under its icon.
+    var showsNames = false
+    /// A My Dock on every screen, instead of one.
+    var everyScreen = false
 
     static let sizes = 32.0...96.0
+    static let opacities = 0.25...1.0
+    static let roundnesses = 0.0...1.3
+    static let spacings = 0.04...0.5
+    static let shadows = 0.0...2.0
+    static let borders = 0.0...4.0
+
+    static func clamp(_ value: Double, _ range: ClosedRange<Double>, else fallback: Double) -> Double {
+        value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : fallback
+    }
 
     init() {}
 
@@ -132,6 +194,16 @@ struct MyDockSettings: Codable, Equatable {
         match = c.value(.match, d.match)
         own = c.value(.own, d.own)
         followsWallpaper = c.value(.followsWallpaper, d.followsWallpaper)
+        opacity = Self.clamp(c.value(.opacity, d.opacity), Self.opacities, else: d.opacity)
+        roundness = Self.clamp(c.value(.roundness, d.roundness), Self.roundnesses, else: d.roundness)
+        spacing = Self.clamp(c.value(.spacing, d.spacing), Self.spacings, else: d.spacing)
+        dots = c.value(.dots, d.dots)
+        shadow = Self.clamp(c.value(.shadow, d.shadow), Self.shadows, else: d.shadow)
+        blur = c.value(.blur, d.blur)
+        border = Self.clamp(c.value(.border, d.border), Self.borders, else: d.border)
+        borderColour = c.value(.borderColour, d.borderColour).map { $0 & 0xFFFFFF }
+        showsNames = c.value(.showsNames, d.showsNames)
+        everyScreen = c.value(.everyScreen, d.everyScreen)
         if theme == .match && match == nil { theme = d.theme }
     }
 }
@@ -248,6 +320,13 @@ struct DockBackground: View {
     var corner: Double = 18
     /// To show an idea that is not chosen yet; otherwise the one in the settings.
     var match: MatchedLook?
+    var shadow = 1.0
+    /// Glass and Wallpaper blur what is behind them; off when the bar puts its own blur below.
+    var blur = true
+    var border = 1.0
+    var borderColour: UInt32?
+    /// Your own two colours to show (a ready-made look); otherwise the ones in the settings.
+    var own: MatchedLook?
     @ObservedObject private var wallpaper = WallpaperColour.shared
 
     static func isDark(_ theme: DockTheme, wallpaper: NSColor = WallpaperColour.shared.colour) -> Bool {
@@ -271,13 +350,13 @@ struct DockBackground: View {
                 LinearGradient(colors: [Color(hex: 0xFFC83D), Color(hex: 0xFF8A3D), Color(hex: 0xFF6A3D)], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.94)
                 RadialGradient(colors: [.white.opacity(0.35), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
             case .glass:
-                Blur()
-                Color.white.opacity(0.06)
+                if blur { Blur() }
+                Color.white.opacity(blur ? 0.06 : 0.3)
             case .night:
                 LinearGradient(colors: [Color(hex: 0x2A2170), Color(hex: 0x1A1442), Color(hex: 0x0F0B2A)], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.95)
                 RadialGradient(colors: [Color(hex: 0x8E7CFF).opacity(0.3), .clear], center: .top, startRadius: 0, endRadius: 240)
             case .wallpaper:
-                Blur()
+                if blur { Blur() }
                 Color(nsColor: wallpaper.colour).opacity(0.62)
                 LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom)
             case .match:
@@ -285,14 +364,14 @@ struct DockBackground: View {
                 LinearGradient(colors: [Color(hex: look.top), Color(hex: look.bottom)], startPoint: .top, endPoint: .bottom).opacity(0.94)
                 RadialGradient(colors: [.white.opacity(look.dark ? 0.16 : 0.4), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
             case .own:
-                let look = AppSettings.shared.values.myDock.own
+                let look = own ?? AppSettings.shared.values.myDock.own
                 LinearGradient(colors: [Color(hex: look.top), Color(hex: look.bottom)], startPoint: .top, endPoint: .bottom).opacity(0.94)
                 RadialGradient(colors: [.white.opacity(look.dark ? 0.16 : 0.4), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
             }
         }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(theme == .night ? 0.16 : 0.38), lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        .overlay(shape.strokeBorder(borderColour.map { Color(hex: $0) } ?? .white.opacity(theme == .night ? 0.16 : 0.38), lineWidth: border))
+        .shadow(color: .black.opacity(min(0.25 * shadow, 0.6)), radius: 12 * max(shadow, 0.5), y: 4 * shadow)
     }
 
     /// Blurs what is behind the window.
@@ -351,8 +430,8 @@ final class MyDock: ObservableObject {
         hoverWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
             if self.hovered == nil { timer.invalidate(); self.hoverWatch = nil; return }
-            if let frame = self.panel?.frame, !frame.contains(NSEvent.mouseLocation) { self.hovered = nil }
-            else if self.panel == nil { self.hovered = nil }
+            let mouse = NSEvent.mouseLocation
+            if !self.panels.values.contains(where: { $0.frame.contains(mouse) }) { self.hovered = nil }
         }
         hoverWatch?.tolerance = 0.05
     }
@@ -360,7 +439,11 @@ final class MyDock: ObservableObject {
     @Published var moving: String?
     @Published var motion = TileMotion()
     private var motionTurn = 0
-    private var panel: DockPanel?
+    /// The screen of the tile under the mouse: with a My Dock on every screen, only that one magnifies.
+    @Published var hoverScreen: String?
+    /// One My Dock per screen in use, by the key of the screen.
+    private var panels: [String: DockPanel] = [:]
+    private var isShown = false
     private var subscriptions = Set<AnyCancellable>()
     private var observers: [Any] = []
     private let settings = AppSettings.shared
@@ -546,15 +629,18 @@ final class MyDock: ObservableObject {
     }
 
     private func show() {
-        if panel == nil {
-            let panel = DockPanel()
-            panel.contentView = NSHostingView(rootView: DockBar(dock: self, settings: settings))
-            self.panel = panel
-            WallpaperColour.shared.start()
-        }
+        if !isShown { WallpaperColour.shared.start() }
+        isShown = true
         place()
-        panel?.orderFrontRegardless()
     }
+
+    /// The screens that get a My Dock: all of them, or the chosen one (the main one when it is not there).
+    var screensInUse: [NSScreen] {
+        options.everyScreen ? NSScreen.screens : [Self.screen(for: options.screen)].compactMap { $0 }
+    }
+
+    /// A name for a screen that stays the same; a screen without one gets its number.
+    static func panelKey(_ screen: NSScreen, index: Int) -> String { screen.key.isEmpty ? "screen-\(index)" : screen.key }
 
     // MARK: Hiding by itself
 
@@ -572,9 +658,11 @@ final class MyDock: ObservableObject {
     var slidesAway: Bool { options.isOn && (options.autoHides || inFullScreen) }
 
     func lookForFullScreen() {
-        guard options.isOn, let screen = Self.screen(for: options.screen) else { return }
-        let full = Self.fillsScreen(screen.frame, windows: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
-                                    own: ProcessInfo.processInfo.processIdentifier)
+        let screens = screensInUse
+        guard options.isOn, !screens.isEmpty else { return }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let own = ProcessInfo.processInfo.processIdentifier
+        let full = screens.contains { Self.fillsScreen($0.frame, windows: windows, own: own) }
         guard full != inFullScreen else { return }
         inFullScreen = full
         watchEdge(slidesAway)
@@ -614,17 +702,20 @@ final class MyDock: ObservableObject {
         // slide away the moment the menu closes.
         if Date().timeIntervalSince(lastCheck) > 0.3 { leftAt = nil }
         lastCheck = Date()
-        guard let panel, let screen = Self.screen(for: options.screen) else { return }
-        let mouse = NSEvent.mouseLocation, frame = panel.frame, edges = screen.frame
+        guard !panels.isEmpty else { return }
+        let mouse = NSEvent.mouseLocation
         if tucked {
-            let atEdge: Bool
-            switch options.edge {
-            case .bottom: atEdge = mouse.y <= edges.minY + 2 && mouse.x >= frame.minX && mouse.x <= frame.maxX
-            case .left: atEdge = mouse.x <= edges.minX + 2 && mouse.y >= frame.minY && mouse.y <= frame.maxY
-            case .right: atEdge = mouse.x >= edges.maxX - 3 && mouse.y >= frame.minY && mouse.y <= frame.maxY
+            let atEdge = panels.values.contains { panel in
+                guard let edges = panel.screen?.frame else { return false }
+                let frame = panel.frame
+                switch options.edge {
+                case .bottom: return mouse.y <= edges.minY + 2 && mouse.x >= frame.minX && mouse.x <= frame.maxX
+                case .left: return mouse.x <= edges.minX + 2 && mouse.y >= frame.minY && mouse.y <= frame.maxY
+                case .right: return mouse.x >= edges.maxX - 3 && mouse.y >= frame.minY && mouse.y <= frame.maxY
+                }
             }
             if atEdge { setTucked(false) }
-        } else if frame.contains(mouse) || hovered != nil || moving != nil {
+        } else if panels.values.contains(where: { $0.frame.contains(mouse) }) || hovered != nil || moving != nil {
             leftAt = nil
         } else if let leftAt {
             if Date().timeIntervalSince(leftAt) > 0.6 { setTucked(true) }
@@ -638,7 +729,7 @@ final class MyDock: ObservableObject {
         guard tucked != on else { return }
         if on { hovered = nil }
         // Away: clicks go through to what is behind it.
-        panel?.ignoresMouseEvents = on
+        panels.values.forEach { $0.ignoresMouseEvents = on }
         let motion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         withAnimation(motion ? nil : on ? .easeIn(duration: 0.22) : .spring(response: 0.3, dampingFraction: 0.82)) { tucked = on }
     }
@@ -648,20 +739,44 @@ final class MyDock: ObservableObject {
         edgeWatch?.invalidate()
         edgeWatch = nil
         tucked = false
-        panel?.orderOut(nil)
-        panel?.contentView = nil
-        panel = nil
+        isShown = false
+        for panel in panels.values { close(panel) }
+        panels = [:]
+    }
+
+    private func close(_ panel: DockPanel) {
+        panel.orderOut(nil)
+        panel.contentView = nil
+    }
+
+    /// How long one tile is along the edge: an icon, half an icon of empty space, or a thin line.
+    static func length(of tile: DockTile, size: Double) -> Double {
+        switch tile.entry?.space {
+        case .space: return size * 0.5
+        case .line: return 2
+        case .label: return labelWidth(tile.entry?.name ?? "", size: size)
+        case nil: return size
+        }
+    }
+
+    static func labelFont(size: Double) -> Double { min(14, max(9, size * 0.24)) }
+
+    /// How wide a label is: its text, at least half an icon. Measured, so the bar knows its length.
+    static func labelWidth(_ text: String, size: Double) -> Double {
+        let font = NSFont.systemFont(ofSize: labelFont(size: size), weight: .semibold)
+        let width = (text as NSString).size(withAttributes: [.font: font]).width
+        return max(size * 0.5, min(ceil(width) + 12, size * 4))
     }
 
     /// Length of the bar along the edge, without magnification.
-    static func barLength(tiles: [DockTile], size: Double) -> Double {
-        let gap = size * 0.18
-        return Double(tiles.count) * (size + gap) + Double(tiles.filter(\.lineBefore).count) * (gap + 2) + size * 0.5
+    static func barLength(tiles: [DockTile], size: Double, spacing: Double = 0.18) -> Double {
+        let gap = size * spacing
+        return tiles.reduce(0) { $0 + length(of: $1, size: size) + gap } + Double(tiles.filter(\.lineBefore).count) * (gap + 2) + size * 0.5
     }
 
     /// The chosen size, or smaller so the whole bar (and a magnified icon) fits.
-    static func fitted(tiles: [DockTile], size: Double, room: Double) -> Double {
-        let needed = barLength(tiles: tiles, size: size) + size * 1.4
+    static func fitted(tiles: [DockTile], size: Double, room: Double, spacing: Double = 0.18) -> Double {
+        let needed = barLength(tiles: tiles, size: size, spacing: spacing) + size * 1.4
         guard needed > room, needed > 0 else { return size }
         return max(14, (size * room / needed).rounded(.down))
     }
@@ -672,22 +787,48 @@ final class MyDock: ObservableObject {
         NSScreen.screens.first { key != nil && $0.key == key } ?? NSScreen.screens.first
     }
 
+    /// The height of a name under an icon, when names show.
+    static func nameHeight(size: Double) -> Double { min(12, max(9, size * 0.2)) + 10 }
+
+    /// Puts a My Dock on every screen in use, at the middle of its edge, and takes it away from screens that are
+    /// no longer in use (or unplugged).
     func place() {
-        guard let panel, let screen = Self.screen(for: options.screen) else { return }
-        let o = options, visible = screen.visibleFrame
-        let size = Self.fitted(tiles: tiles, size: o.iconSize, room: (o.edge == .bottom ? visible.width : visible.height) - 40)
-        if size != self.size { self.size = size }
-        // Room for the magnified icons and their name; that part is see-through and clicks go through it.
-        let along = min(Self.barLength(tiles: tiles, size: size) + size * 1.4 + 60, (o.edge == .bottom ? visible.width : visible.height))
-        let across = size * 1.75 + 46
-        var frame: NSRect
-        switch o.edge {
-        case .bottom: frame = NSRect(x: visible.midX - along / 2, y: visible.minY + 2, width: along, height: across)
-        case .left: frame = NSRect(x: visible.minX + 2, y: visible.midY - along / 2, width: across + 60, height: along)
-        case .right: frame = NSRect(x: visible.maxX - across - 62, y: visible.midY - along / 2, width: across + 60, height: along)
+        guard isShown else { return }
+        let o = options, screens = screensInUse
+        let keyed = screens.enumerated().map { (Self.panelKey($1, index: $0), $1) }
+        for (key, panel) in panels where !keyed.contains(where: { $0.0 == key }) {
+            close(panel)
+            panels[key] = nil
         }
-        frame = frame.integral
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        guard !keyed.isEmpty else { return }
+        // One size for all, so the Docks look alike: the one that fits on the smallest screen.
+        let size = keyed.map { _, screen in
+            Self.fitted(tiles: tiles, size: o.iconSize, room: (o.edge == .bottom ? screen.visibleFrame.width : screen.visibleFrame.height) - 40, spacing: o.spacing)
+        }.min() ?? o.iconSize
+        if size != self.size { self.size = size }
+        for (key, screen) in keyed {
+            let visible = screen.visibleFrame
+            // Room for the magnified icons and their name; that part is see-through and clicks go through it.
+            let along = min(Self.barLength(tiles: tiles, size: size, spacing: o.spacing) + size * 1.4 + 60, (o.edge == .bottom ? visible.width : visible.height))
+            let across = size * 1.75 + 46 + (o.showsNames ? Self.nameHeight(size: size) : 0)
+            var frame: NSRect
+            switch o.edge {
+            case .bottom: frame = NSRect(x: visible.midX - along / 2, y: visible.minY + 2, width: along, height: across)
+            case .left: frame = NSRect(x: visible.minX + 2, y: visible.midY - along / 2, width: across + 60, height: along)
+            case .right: frame = NSRect(x: visible.maxX - across - 62, y: visible.midY - along / 2, width: across + 60, height: along)
+            }
+            frame = frame.integral
+            if let panel = panels[key] {
+                if panel.frame != frame { panel.setFrame(frame, display: true) }
+            } else {
+                let panel = DockPanel()
+                panel.contentView = NSHostingView(rootView: DockBar(dock: self, settings: settings, screen: key))
+                panel.setFrame(frame, display: false)
+                panel.ignoresMouseEvents = tucked
+                panels[key] = panel
+                panel.orderFrontRegardless()
+            }
+        }
     }
 
     // MARK: Clicking
@@ -768,6 +909,23 @@ final class MyDock: ObservableObject {
         settings.change { prefs in
             guard !prefs.myDock.entries.contains(where: { $0.path == path }), prefs.myDock.entries.count < MyDockSettings.maxEntries else { return }
             prefs.myDock.entries.append(.app(path))
+        }
+    }
+
+    /// Auto-hide on or off. A real Dock that also hides at this edge would come up together with My Dock:
+    /// it stays away then.
+    func setAutoHides(_ on: Bool) {
+        let my = options, real = RealDock.shared
+        let both = on && my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge
+        settings.change { $0.myDock.autoHides = on; if both { $0.myDock.hidesRealDock = true } }
+        if both { ViewState.shared.message = L("Your real Dock now stays away too, or both would come up at the edge together. Press ⌥⌘D to show it.") }
+    }
+
+    /// Adds room between apps at the end; drag it to its place on the page My Dock.
+    func addSpace(_ kind: SpaceKind, name: String = "") {
+        settings.change { prefs in
+            guard prefs.myDock.entries.count < MyDockSettings.maxEntries else { return }
+            prefs.myDock.entries.append(.spacer(kind, String(name.prefix(30))))
         }
     }
 
@@ -860,6 +1018,8 @@ final class MenuAction: NSObject {
 struct DockBar: View {
     @ObservedObject var dock: MyDock
     @ObservedObject var settings: AppSettings
+    /// The screen this My Dock is on.
+    var screen = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -867,24 +1027,37 @@ struct DockBar: View {
         let vertical = o.edge != .bottom
         let dark = DockBackground.isDark(o.theme)
         let alignment: Alignment = o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing
+        let names = o.showsNames ? MyDock.nameHeight(size: size) : 0
+        // How wide one tile is with its name; at the left or right the bar is that wide, at the bottom that much higher.
+        let column = o.showsNames ? size * (1 + o.spacing) - 2 : size
+        let thickness = vertical ? max(size, column) + pad * 2 : size + pad * 2 + names
         let content = Group {
             ForEach(Array(dock.tiles.enumerated()), id: \.element.id) { index, tile in
                 if tile.lineBefore {
                     Rectangle().fill((dark ? Color.white : Color.black).opacity(0.25))
                         .frame(width: vertical ? size * 0.7 : 1.5, height: vertical ? 1.5 : size * 0.7)
                 }
-                TileView(dock: dock, tile: tile, size: size, scale: scale(index), edge: o.edge, dark: dark)
+                if let kind = tile.entry?.space {
+                    SpaceView(dock: dock, settings: settings, tile: tile, kind: kind, size: size, vertical: vertical, dark: dark, column: column)
+                        .padding(.bottom, vertical ? 0 : names)
+                } else {
+                    TileView(dock: dock, tile: tile, size: size, scale: scale(index), edge: o.edge, dark: dark, dots: o.dots,
+                             names: o.showsNames ? column : nil, screen: screen)
+                }
             }
         }
         let bar = Group {
-            if vertical { VStack(alignment: o.edge == .left ? .leading : .trailing, spacing: size * 0.18) { content } }
-            else { HStack(alignment: .bottom, spacing: size * 0.18) { content } }
+            if vertical { VStack(alignment: o.edge == .left ? .leading : .trailing, spacing: size * o.spacing) { content } }
+            else { HStack(alignment: .bottom, spacing: size * o.spacing) { content } }
         }
         .padding(vertical ? .vertical : .horizontal, size * 0.25)
         .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, pad)
         .background(alignment: alignment) {
-            DockBackground(theme: o.theme, corner: size * 0.38)
-                .frame(width: vertical ? size + pad * 2 : nil, height: vertical ? nil : size + pad * 2)
+            MyDockBackground(my: o, corner: min(size * 0.38 * o.roundness, thickness / 2))
+                .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)
+                .contentShape(Rectangle())
+                // Right-click on the bar itself, between the icons.
+                .contextMenu { DockMenu(settings: settings) }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.75), value: dock.hovered)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -896,17 +1069,62 @@ struct DockBar: View {
             return true
         }
         // Auto-hide: the whole bar slides out over its edge.
-        let away = dock.tucked ? size * 2 + 80 : 0
+        let away = dock.tucked ? size * 2 + 80 + names : 0
         bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
             .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, 4)
             .offset(x: o.edge == .left ? -away : o.edge == .right ? away : 0, y: o.edge == .bottom ? away : 0)
     }
 
-    /// Bigger near the mouse, like the real Dock.
+    /// Bigger near the mouse, like the real Dock; only on the screen where the mouse is.
     private func scale(_ index: Int) -> Double {
-        guard settings.values.myDock.magnifies, let hovered = dock.hovered, let at = dock.tiles.firstIndex(where: { $0.id == hovered }) else { return 1 }
+        guard settings.values.myDock.magnifies, dock.hoverScreen == screen, let hovered = dock.hovered,
+              let at = dock.tiles.firstIndex(where: { $0.id == hovered }) else { return 1 }
         let distance = Double(abs(index - at))
         return 1 + 0.55 * max(0, 1 - distance / 2.2)
+    }
+}
+
+/// Room between apps: empty, or a thin line. Right-click removes it.
+struct SpaceView: View {
+    @ObservedObject var dock: MyDock
+    @ObservedObject var settings: AppSettings
+    let tile: DockTile
+    let kind: SpaceKind
+    let size: Double
+    let vertical: Bool
+    let dark: Bool
+    /// How wide the tiles are at the left or right, so a space sits in the middle like the icons.
+    var column: Double?
+
+    var body: some View {
+        let along = MyDock.length(of: tile, size: size)
+        let across = column ?? size
+        Group {
+            if kind == .label {
+                Text(tile.entry?.name ?? "").font(.system(size: MyDock.labelFont(size: size), weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    .foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7))
+                    .rotationEffect(.degrees(vertical ? -90 : 0))
+                    .fixedSize()
+                    .frame(width: vertical ? across : along, height: vertical ? along : size)
+            } else if kind == .line {
+                Rectangle().fill((dark ? Color.white : Color.black).opacity(0.3))
+                    .frame(width: vertical ? size * 0.7 : along, height: vertical ? along : size * 0.7)
+                    .frame(width: vertical ? across : along, height: vertical ? along : size)
+            } else {
+                Color.clear.frame(width: vertical ? across : along, height: vertical ? along : size)
+            }
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
+            if let removed = dock.lastRemoved {
+                Button(L("Put back “%@”", removed.entry.title)) { dock.undoRemove() }
+            }
+            Divider()
+            DockMenu(settings: settings)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(tile.entry?.title ?? kind.title)
     }
 }
 
@@ -917,13 +1135,17 @@ struct TileView: View {
     let scale: Double
     let edge: DockEdge
     let dark: Bool
+    var dots = DotStyle.dot
+    /// The width of the name under the icon; nil: names show only under the mouse.
+    var names: Double?
+    var screen = ""
 
     var body: some View {
-        let side = size * scale, hovered = dock.hovered == tile.id
+        let side = size * scale, hovered = dock.hovered == tile.id && dock.hoverScreen == screen
         let motion = dock.moving == tile.id ? dock.motion : TileMotion()
         let lift = size * motion.lift
         let offset: CGSize = edge == .bottom ? CGSize(width: 0, height: -lift) : CGSize(width: edge == .left ? lift : -lift, height: 0)
-        icon(side)
+        let core = icon(side)
             .frame(width: side, height: side)
             .shadow(color: Color(hex: 0xFFD36A).opacity(motion.glow), radius: size * 0.2 * motion.glow)
             .shadow(color: Color(hex: 0xFF9A3D).opacity(motion.glow * 0.8), radius: size * 0.45 * motion.glow)
@@ -931,13 +1153,23 @@ struct TileView: View {
             .rotationEffect(.degrees(motion.angle))
             .offset(offset)
             .overlay(alignment: edge == .bottom ? .bottom : edge == .left ? .leading : .trailing) {
-                if tile.isRunning {
-                    Circle().fill(dark ? Color.white : Color.black.opacity(0.75)).frame(width: 4.5, height: 4.5)
-                        .offset(x: edge == .left ? -size * 0.13 : edge == .right ? size * 0.13 : 0, y: edge == .bottom ? size * 0.13 : 0)
-                }
+                if tile.isRunning { runningMark }
             }
+        Group {
+            if let names {
+                VStack(spacing: 8) {
+                    core
+                    Text(tile.name).font(.system(size: min(12, max(9, size * 0.2)), weight: .medium)).lineLimit(1).truncationMode(.middle)
+                        .foregroundColor(dark ? .white : .black.opacity(0.8))
+                        .frame(width: names)
+                        .allowsHitTesting(false)
+                }
+            } else {
+                core
+            }
+        }
             .overlay(alignment: edge == .bottom ? .top : edge == .left ? .trailing : .leading) {
-                if hovered {
+                if hovered && names == nil {
                     Text(tile.name).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
                         .padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Capsule().fill(.black.opacity(0.72)))
@@ -949,11 +1181,11 @@ struct TileView: View {
             }
             .contentShape(Rectangle())
             .onHover { inside in
-                if inside { dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
+                if inside { dock.hoverScreen = screen; dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
             }
             .onTapGesture { dock.click(tile) }
             .onDrop(of: [.fileURL], isTargeted: Binding(get: { dock.hovered == tile.id }, set: { inside in
-                if inside { dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
+                if inside { dock.hoverScreen = screen; dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
             })) { providers in
                 if let path = tile.path {
                     Self.urls(from: providers) { dock.drop($0, on: path) }
@@ -966,6 +1198,20 @@ struct TileView: View {
             .accessibilityElement()
             .accessibilityLabel(tile.name)
             .accessibilityAddTraits(.isButton)
+    }
+
+    /// Under an open app: a dot, a short line, or nothing.
+    @ViewBuilder private var runningMark: some View {
+        let colour = dark ? Color.white : Color.black.opacity(0.75)
+        // With names under the icons, the mark sits in the room between icon and name.
+        let away = names == nil ? size * 0.13 : 5
+        let shift = (x: edge == .left ? -away : edge == .right ? away : 0, y: edge == .bottom || names != nil ? away : 0)
+        switch dots {
+        case .dot: Circle().fill(colour).frame(width: 4.5, height: 4.5).offset(x: shift.x, y: shift.y)
+        case .line:
+            Capsule().fill(colour).frame(width: edge == .bottom ? size * 0.3 : 3, height: edge == .bottom ? 3 : size * 0.3).offset(x: shift.x, y: shift.y)
+        case .none: EmptyView()
+        }
     }
 
     /// The files of a drop, all at once, on the main thread.
@@ -1006,10 +1252,10 @@ struct TileView: View {
             Button(L("Remove from My Dock")) { dock.remove(entry.id) }
         }
         if let removed = dock.lastRemoved {
-            Button(L("Put back “%@”", removed.entry.name)) { dock.undoRemove() }
+            Button(L("Put back “%@”", removed.entry.title)) { dock.undoRemove() }
         }
         Divider()
-        Button(L("Settings for My Dock…")) { AppDelegate.shared?.openWindow(tab: .myDock) }
+        DockMenu(settings: AppSettings.shared)
     }
 }
 
