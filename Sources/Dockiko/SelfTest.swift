@@ -685,6 +685,25 @@ enum SelfTest {
               && AppKind.of(id: "x.y", category: "public.app-category.puzzle-games") == .fun && AppKind.of(id: "com.apple.Safari", category: "") == .internet
               && AppKind.of(id: "x.y", category: "") == .other)
 
+        // Put back after tidying: only while My Dock is still as tidying made it.
+        let keptPrefs = AppSettings.shared.values
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        AppSettings.shared.change { $0.myDock.entries = [chess, finder, mail] }
+        settle()
+        MyDock.shared.tidy(keep: [chess.id, finder.id, mail.id], order: .name)
+        settle()
+        let tidiedOnce = AppSettings.shared.values.myDock.entries.first?.path == Tidy.finder && MyDock.shared.canUndoTidy
+        MyDock.shared.undoTidy()
+        settle()
+        check("tidying can be put back", tidiedOnce && AppSettings.shared.values.myDock.entries == [chess, finder, mail])
+        MyDock.shared.tidy(keep: [chess.id, finder.id, mail.id], order: .name)
+        settle()
+        AppSettings.shared.change { $0.myDock.entries.append(notes) }
+        settle()
+        check("after another change, put back is no longer offered", !MyDock.shared.canUndoTidy)
+        AppSettings.shared.change { $0 = keptPrefs }
+        settle()
+
         // Ikooniko: only an app of its own, and only when Ikooniko says it can.
         check("Ikooniko is never asked about apps of macOS itself", !IkoonikoLink.canChange("/System/Applications/Calculator.app"))
         check("Ikooniko's features are read from its answer", IkoonikoLink.features(in: ["features": "status,style, open-app"]).contains("open-app")

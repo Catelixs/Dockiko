@@ -35,6 +35,8 @@ struct MainView: View {
             if state.tab == .realDock { ApplyBar(dock: RealDock.shared) }
         }
         .overlay(alignment: .topTrailing) { SettingsSearchResults(state: state, text: $searchText) }
+        // "Tidy up my Dock": from the My Dock page, the right-click menu of My Dock and the search bar.
+        .sheet(isPresented: $state.showsTidy) { TidySheet(settings: settings, isShown: $state.showsTidy) }
         .background(ThemeBackground(style: style).ignoresSafeArea())
         .tint(Color.accent)
         .frame(minWidth: 760, minHeight: 560)
@@ -624,7 +626,7 @@ struct MyDockPage: View {
             if let removed = myDock.lastRemoved {
                 Hint(text: L("“%@” was removed from My Dock.", removed.entry.title), button: L("Put back")) { myDock.undoRemove() }
             }
-            if myDock.beforeTidy != nil {
+            if myDock.canUndoTidy {
                 Hint(text: L("My Dock is tidied up."), button: L("Put back as it was")) { myDock.undoTidy() }
             }
             HStack(spacing: 12) {
@@ -632,7 +634,6 @@ struct MyDockPage: View {
                     .disabled(my.entries.isEmpty)
                 Text(L("Tick what stays, and Dockiko puts it in order for you.")).font(.caption).foregroundColor(.secondary)
             }
-            .sheet(isPresented: $state.showsTidy) { TidySheet(settings: settings, isShown: $state.showsTidy) }
             List {
                 ForEach(my.entries) { entry in entryRow(entry) }
                     .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }

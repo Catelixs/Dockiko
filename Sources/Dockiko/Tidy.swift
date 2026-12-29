@@ -176,14 +176,15 @@ extension MyDock {
         let new = Tidy.tidied(old, keep: keep, order: order) { kinds[$0] ?? .other }
         guard new != old else { return }
         forgetRemovedOnSwitch()
-        settings.change { $0.myDock.entries = new }
         beforeTidy = old
+        tidiedTo = new
+        settings.change { $0.myDock.entries = new }
     }
 
     func undoTidy() {
         forgetRemovedOnSwitch()
-        guard let old = beforeTidy else { return }
-        beforeTidy = nil
+        guard canUndoTidy, let old = beforeTidy else { (beforeTidy, tidiedTo) = (nil, nil); return }
+        (beforeTidy, tidiedTo) = (nil, nil)
         settings.change { $0.myDock.entries = old }
     }
 
@@ -198,11 +199,13 @@ extension MyDock {
 struct TidySheet: View {
     @ObservedObject var settings: AppSettings
     @Binding var isShown: Bool
-    @Local private var keep: Set<UUID> = []
+    /// What you untick. Remembered this way round, so something added meanwhile stays.
+    @Local private var leftOut: Set<UUID> = []
     @Local private var order = TidyOrder.kinds
     @Local private var kinds: [String: AppKind] = [:]
 
     private var items: [DockEntry] { settings.values.myDock.entries.filter { $0.space == nil } }
+    private var keep: Set<UUID> { Set(items.map(\.id)).subtracting(leftOut) }
 
     var body: some View {
         let result = Tidy.tidied(settings.values.myDock.entries, keep: keep, order: order) { kinds[$0] ?? .other }
@@ -211,13 +214,13 @@ struct TidySheet: View {
             Text(L("Tick what you want to keep. Dockiko puts it in order for you: Finder first, then groups such as Internet, Work and Fun, folders after that, and the Trash at the end. What you leave out only goes out of My Dock; it stays on your Mac."))
                 .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button(L("All")) { keep = Set(items.map(\.id)) }
-                Button(L("None")) { keep = [] }
+                Button(L("All")) { leftOut = [] }
+                Button(L("None")) { leftOut = Set(items.map(\.id)) }
                 Spacer()
                 Text(L("%@ of %@ stay", "\(items.filter { keep.contains($0.id) }.count)", "\(items.count)")).font(.callout).foregroundColor(.secondary)
             }
             List(items) { entry in
-                Toggle(isOn: Binding(get: { keep.contains(entry.id) }, set: { on in if on { keep.insert(entry.id) } else { keep.remove(entry.id) } })) {
+                Toggle(isOn: Binding(get: { keep.contains(entry.id) }, set: { on in if on { leftOut.remove(entry.id) } else { leftOut.insert(entry.id) } })) {
                     HStack(spacing: 10) {
                         Group {
                             if entry.isTrash { TrashIcon() }
@@ -256,7 +259,6 @@ struct TidySheet: View {
         .padding(22)
         .frame(width: 600)
         .onAppear {
-            keep = Set(items.map(\.id))
             kinds = Dictionary(items.compactMap(\.path).map { ($0, AppKind.of($0)) }, uniquingKeysWith: { a, _ in a })
         }
     }

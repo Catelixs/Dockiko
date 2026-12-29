@@ -1040,6 +1040,9 @@ final class MyDock: ObservableObject {
     @Published private(set) var lastRemoved: Removed?
     /// My Dock as it was before "Tidy up", to put back with one click (only in the same profile).
     @Published var beforeTidy: [DockEntry]?
+    /// What "Tidy up" made: once My Dock changes after that, putting back would undo that change too, so it is no longer offered.
+    var tidiedTo: [DockEntry]?
+    var canUndoTidy: Bool { beforeTidy != nil && options.entries == tidiedTo }
 
     func remove(_ id: UUID) {
         settings.change { prefs in
