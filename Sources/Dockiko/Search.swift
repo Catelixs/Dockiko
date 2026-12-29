@@ -220,12 +220,13 @@ enum AppIndex {
     private static var readAt = Date.distantPast
     private static var isReading = false
 
-    static func refreshIfOld() {
+    /// `done` runs on the main thread when a new list came in, so what is shown can use it.
+    static func refreshIfOld(done: (() -> Void)? = nil) {
         guard Date().timeIntervalSince(readAt) > 300, !isReading else { return }
         isReading = true
         DispatchQueue.global(qos: .userInitiated).async {
             let found = read()
-            DispatchQueue.main.async { apps = found; readAt = Date(); isReading = false }
+            DispatchQueue.main.async { apps = found; readAt = Date(); isReading = false; done?() }
         }
     }
 
@@ -312,7 +313,12 @@ final class Search: ObservableObject {
         settings.$values.map(\.search).map { $0.isOn ? $0.hotKey : nil }.removeDuplicates().receive(on: DispatchQueue.main).sink { choice in
             if !AppInfo.isTest { HotKey.shared.register(choice) }
         }.store(in: &subscriptions)
-        AppIndex.refreshIfOld()
+        AppIndex.refreshIfOld { [weak self] in self?.appsRead() }
+    }
+
+    private func appsRead() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isVisible, !text.isEmpty { combine(text) }
     }
 
     func toggle() { isVisible ? hide() : show() }
@@ -320,7 +326,8 @@ final class Search: ObservableObject {
     func show() {
         // Already open (from the menu, say): only bring it forward, or the keys would be caught twice.
         if isVisible, let panel { panel.makeKeyAndOrderFront(nil); return }
-        AppIndex.refreshIfOld()
+        // Typed before the apps were read: look again with the new list, or it says "Nothing found".
+        AppIndex.refreshIfOld { [weak self] in self?.appsRead() }
         // Fresh icons each time the bar opens, so an app that was updated meanwhile shows its new icon.
         SearchIcons.forget()
         Apps.forgetIcons()
@@ -367,7 +374,8 @@ final class Search: ObservableObject {
     /// Low on the screen where the mouse is, just above My Dock: as if it comes up out of the Dock.
     private func place(_ panel: NSPanel) {
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens[0]
+        // No screen at all (a lid closed, a screen being changed): stay where it is, never crash.
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame, my = settings.values.myDock
         let above = my.isOn && my.edge == .bottom && !my.autoHides ? my.iconSize + my.iconSize * 0.32 + 14 : 40
         let width = min(660.0, visible.width - 40), height = min(520.0, visible.height - above - 20)
@@ -399,7 +407,12 @@ final class Search: ObservableObject {
         let recent = settings.values.search.recent.filter(Apps.exists).prefix(6).map {
             SearchResult(id: "app:" + $0, kind: .app, title: Apps.name(of: $0), path: $0)
         }
-        return Array(recent) + Array(actions(for: "").prefix(6))
+        return Self.inShownOrder(Array(recent) + Array(actions(for: "").prefix(6)))
+    }
+
+    /// The bar shows the results in groups (actions, apps, files…): the arrows walk in that same order.
+    static func inShownOrder(_ list: [SearchResult]) -> [SearchResult] {
+        list.enumerated().sorted { $0.element.kind != $1.element.kind ? $0.element.kind < $1.element.kind : $0.offset < $1.offset }.map(\.element)
     }
 
     private func changed() {
@@ -448,8 +461,8 @@ final class Search: ObservableObject {
         var list = Self.results(for: text, apps: AppIndex.apps, actions: actions(for: text), recent: settings.values.search.recent, dutch: settings.isDutch)
         let taken = Set(list.compactMap(\.path))
         list += fileResults.filter { !taken.contains($0.path ?? "") }.prefix(12)
-        results = list
-        selected = list.firstIndex(where: { $0.id == oldID }) ?? 0
+        results = Self.inShownOrder(list)
+        selected = results.firstIndex(where: { $0.id == oldID }) ?? 0
     }
 
     /// Quick actions whose words match. With an empty text: a few useful ones.
@@ -496,9 +509,11 @@ final class Search: ObservableObject {
         query.searchScopes = [NSMetadataQueryUserHomeScope]
         query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemContentModificationDateKey, ascending: false)]
         if let fileObserver { NotificationCenter.default.removeObserver(fileObserver) }
-        fileObserver = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main) { [weak self] _ in
-            if let observer = self?.fileObserver { NotificationCenter.default.removeObserver(observer) }
-            self?.fileObserver = nil
+        // Each query removes only its own listener: an older one that finishes late must not remove the new one.
+        var own: NSObjectProtocol?
+        own = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main) { [weak self] _ in
+            if let own { NotificationCenter.default.removeObserver(own) }
+            if let self, let own, self.fileObserver === own { self.fileObserver = nil }
             query.disableUpdates()
             query.stop()
             guard let self, self.fileQuery === query, self.query.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return }
@@ -519,6 +534,7 @@ final class Search: ObservableObject {
             self.fileResults = found.sorted { $0.kind < $1.kind }
             self.combine(text)
         }
+        fileObserver = own
         fileQuery = query
         if !query.start() { fileQuery = nil; isLooking = false }
     }

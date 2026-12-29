@@ -413,6 +413,12 @@ enum SelfTest {
             let name = (path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
             return AppIndex.App(name: name, path: path, lower: name.lowercased(), initials: String(name.split(separator: " ").compactMap(\.first)).lowercased())
         }
+        let mixed = [SearchResult(id: "a1", kind: .app, title: "A1"), SearchResult(id: "x1", kind: .action, title: "X1"),
+                     SearchResult(id: "a2", kind: .app, title: "A2"), SearchResult(id: "x2", kind: .action, title: "X2")]
+        let shown = Search.inShownOrder(mixed)
+        check("the arrows walk in the order the groups are shown", shown.map(\.id) == ["x1", "x2", "a1", "a2"] || shown.map(\.id) == ["a1", "a2", "x1", "x2"])
+        let kinds = shown.map(\.kind)
+        check("every group stays together, in the order of the screen", kinds == kinds.sorted())
         func titles(_ text: String, recent: [String] = []) -> [String] {
             Search.results(for: text, apps: apps, actions: [], recent: recent, dutch: false).map(\.title)
         }
