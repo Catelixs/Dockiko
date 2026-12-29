@@ -338,7 +338,24 @@ final class MyDock: ObservableObject {
     @Published private(set) var tiles: [DockTile] = []
     /// The size of the icons: the chosen one, or smaller when there are more apps than fit on the screen.
     @Published private(set) var size = 48.0
-    @Published var hovered: String?
+    /// The tile under the mouse (its name shows above it). No system tooltip: that one can stay hanging in the
+    /// middle of the screen when another app's overlay (a cursor effect, say) makes macOS miss that the mouse left.
+    @Published var hovered: String? {
+        didSet { if hovered != nil && hoverWatch == nil { watchHover() } }
+    }
+    private var hoverWatch: Timer?
+
+    /// While a name shows, a few times a second: is the mouse still over My Dock? If not, the name goes, also when
+    /// the "mouse left" message never came.
+    private func watchHover() {
+        hoverWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            if self.hovered == nil { timer.invalidate(); self.hoverWatch = nil; return }
+            if let frame = self.panel?.frame, !frame.contains(NSEvent.mouseLocation) { self.hovered = nil }
+            else if self.panel == nil { self.hovered = nil }
+        }
+        hoverWatch?.tolerance = 0.05
+    }
     /// The icon that plays its open effect, and how it stands right now.
     @Published var moving: String?
     @Published var motion = TileMotion()
@@ -946,7 +963,6 @@ struct TileView: View {
                 return true
             }
             .contextMenu { menu }
-            .help(tile.name)
             .accessibilityElement()
             .accessibilityLabel(tile.name)
             .accessibilityAddTraits(.isButton)
