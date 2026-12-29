@@ -322,7 +322,7 @@ final class DockPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         isMovable = false
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
@@ -369,8 +369,14 @@ final class MyDock: ObservableObject {
         })
         observers.append(center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.watchEdge(self.options.isOn && self.options.autoHides)
+            self.watchEdge(self.slidesAway)
         })
+        // Full screen comes and goes with a change of Space or of the app in front.
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.lookForFullScreen() }
+            })
+        }
         // Also needed without My Dock: the search bar can have the Match theme.
         WallpaperColour.shared.start()
         IconWatch.shared.start()
@@ -387,7 +393,10 @@ final class MyDock: ObservableObject {
     }
 
     /// "Start again": the apps of the real Dock once more; on or off stays as it is.
-    func startAgain() { settings.change { Self.fill(&$0.myDock) } }
+    func startAgain() {
+        lastRemoved = nil
+        settings.change { Self.fill(&$0.myDock) }
+    }
 
     private static func fill(_ my: inout MyDockSettings) {
         var paths = RealDock.shared.domain.appsInDock.filter(Apps.exists)
@@ -400,7 +409,8 @@ final class MyDock: ObservableObject {
     private func update(_ new: MyDockSettings) {
         realDockPart(new)
         if new.isOn { show() } else { hide() }
-        watchEdge(new.isOn && new.autoHides)
+        watchEdge(new.isOn && (new.autoHides || inFullScreen))
+        if new.isOn { lookForFullScreen() }
         rebuild()
     }
 
@@ -416,7 +426,8 @@ final class MyDock: ObservableObject {
                 if before.isForMyDock { before = RealHiding(autohide: false, delay: nil) }
                 DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = before; $0.myDock.oldAutohideBefore = nil } }
             }
-            changeRealDock(.forMyDock)
+            // Hiding kept by an older version did not know about windows made small: then that stays as it is.
+            changeRealDock(new.realHidingBefore?.keepsMinimize == false ? RealHiding(autohide: true, delay: 1000) : .forMyDock)
         } else if new.oldAutohideBefore != nil || new.realHidingBefore != nil {
             let before = new.realHidingBefore ?? RealHiding(autohide: new.oldAutohideBefore ?? false, delay: AppInfo.isTest ? nil : real.hiding.delay)
             changeRealDock(before)
@@ -532,6 +543,33 @@ final class MyDock: ObservableObject {
     private var lastCheck = Date()
     /// Goes up when an app opens or quits, so lists of open apps (like "Open now") look again.
     @Published private(set) var appsChanged = 0
+
+    /// An app fills the whole screen of My Dock (full screen): My Dock then slides away by itself, like the real Dock,
+    /// and comes up at the edge. Only the size of windows is looked at, never what is in them: no permission needed.
+    @Published private(set) var inFullScreen = false
+    var slidesAway: Bool { options.isOn && (options.autoHides || inFullScreen) }
+
+    func lookForFullScreen() {
+        guard options.isOn, let screen = Self.screen(for: options.screen) else { return }
+        let full = Self.fillsScreen(screen.frame, windows: CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [],
+                                    own: ProcessInfo.processInfo.processIdentifier)
+        guard full != inFullScreen else { return }
+        inFullScreen = full
+        watchEdge(slidesAway)
+        if full { setTucked(true) }
+    }
+
+    /// A normal window (layer 0) of another app exactly as big as the screen, menu bar included: only full screen does that.
+    static func fillsScreen(_ frame: NSRect, windows: [[String: Any]], own: Int32, mainTop: Double? = nil) -> Bool {
+        windows.contains { window in
+            guard (window[kCGWindowLayer as String] as? Int) == 0, (window[kCGWindowOwnerPID as String] as? Int32) != own,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+            // Window places count from the top left of the main screen, the screen frame from the bottom left.
+            let top = (mainTop ?? NSScreen.screens.first?.frame.maxY ?? frame.maxY) - frame.maxY
+            return abs(rect.width - frame.width) < 1 && abs(rect.height - frame.height) < 1 && abs(rect.minX - frame.minX) < 1 && abs(rect.minY - top) < 1
+        }
+    }
 
     /// Looks where the mouse is, a few times a second, only while auto-hide is on. No permission needed.
     /// The timer only runs in the default mode: while a menu of My Dock is open it waits, so the Dock stays.
@@ -711,7 +749,42 @@ final class MyDock: ObservableObject {
         }
     }
 
-    func remove(_ id: UUID) { settings.change { $0.myDock.entries.removeAll { $0.id == id } } }
+    /// The last thing removed from My Dock, so one click puts it back (a folder with apps is gone in one click).
+    struct Removed: Equatable { let entry: DockEntry; let index: Int }
+    @Published private(set) var lastRemoved: Removed?
+
+    func remove(_ id: UUID) {
+        settings.change { prefs in
+            guard let index = prefs.myDock.entries.firstIndex(where: { $0.id == id }) else { return }
+            lastRemoved = Removed(entry: prefs.myDock.entries[index], index: index)
+            prefs.myDock.entries.remove(at: index)
+        }
+    }
+
+    /// Puts the last removed app or folder back where it was.
+    func undoRemove() {
+        guard let removed = lastRemoved else { return }
+        lastRemoved = nil
+        settings.change { prefs in
+            let entries = prefs.myDock.entries
+            guard !entries.contains(where: { $0.id == removed.entry.id || ($0.path != nil && $0.path == removed.entry.path) }),
+                  entries.count < MyDockSettings.maxEntries else { return }
+            prefs.myDock.entries.insert(removed.entry, at: min(removed.index, entries.count))
+        }
+    }
+
+    /// Files dropped on an app: that app opens them, as in the real Dock. Apps dropped on an app are kept instead.
+    func drop(_ urls: [URL], on path: String) {
+        let apps = urls.filter { $0.pathExtension == "app" }
+        let files = urls.filter { $0.pathExtension != "app" && $0.isFileURL }
+        if !apps.isEmpty { add(apps) }
+        guard !files.isEmpty else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open(Array(files.prefix(50)), withApplicationAt: URL(fileURLWithPath: path), configuration: config) { _, error in
+            if error != nil { DispatchQueue.main.async { NSSound.beep() } }
+        }
+    }
 
     /// Apps dropped on the bar or chosen in the window.
     func add(_ urls: [URL]) {
@@ -837,11 +910,33 @@ struct TileView: View {
                 if inside { dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
             }
             .onTapGesture { dock.click(tile) }
+            .onDrop(of: [.fileURL], isTargeted: Binding(get: { dock.hovered == tile.id }, set: { inside in
+                if inside { dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
+            })) { providers in
+                guard let path = tile.path else { return false }
+                Self.urls(from: providers) { dock.drop($0, on: path) }
+                return true
+            }
             .contextMenu { menu }
             .help(tile.name)
             .accessibilityElement()
             .accessibilityLabel(tile.name)
             .accessibilityAddTraits(.isButton)
+    }
+
+    /// The files of a drop, all at once, on the main thread.
+    static func urls(from providers: [NSItemProvider], done: @escaping ([URL]) -> Void) {
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        let lock = NSLock()
+        for provider in providers.prefix(50) {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { lock.lock(); urls.append(url); lock.unlock() }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { done(urls) }
     }
 
     @ViewBuilder private func icon(_ side: Double) -> some View {
@@ -865,6 +960,9 @@ struct TileView: View {
         } else if let entry = tile.entry {
             Button(L("Open folder")) { dock.showFolder(entry) }
             Button(L("Remove from My Dock")) { dock.remove(entry.id) }
+        }
+        if let removed = dock.lastRemoved {
+            Button(L("Put back “%@”", removed.entry.name)) { dock.undoRemove() }
         }
         Divider()
         Button(L("Settings for My Dock…")) { AppDelegate.shared?.openWindow(tab: .myDock) }

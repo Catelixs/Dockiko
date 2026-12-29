@@ -28,13 +28,35 @@ enum MinimizeEffect: String, CaseIterable, Identifiable {
 struct RealHiding: Codable, Equatable {
     var autohide: Bool
     var delay: Double?
+    /// "Put windows into their app's icon" (nil: the key is not there). Only touched when `keepsMinimize` is true:
+    /// hiding kept by an older version never knew it, and then it is left as it is.
+    var minimizeIntoApp: Bool? = nil
+    var keepsMinimize = false
+
+    init(autohide: Bool, delay: Double?, minimizeIntoApp: Bool? = nil, keepsMinimize: Bool = false) {
+        (self.autohide, self.delay, self.minimizeIntoApp, self.keepsMinimize) = (autohide, delay, minimizeIntoApp, keepsMinimize)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        autohide = c.value(.autohide, false)
+        delay = c.value(.delay, nil as Double?)
+        minimizeIntoApp = c.value(.minimizeIntoApp, nil as Bool?)
+        keepsMinimize = c.value(.keepsMinimize, false)
+    }
 
     /// While My Dock takes its place: hidden, and a wait so long that it never comes up by itself at the edge.
     /// Only a setting macOS has itself; ⌥⌘D (auto-hide off) always brings the real Dock back.
-    static let forMyDock = RealHiding(autohide: true, delay: 1000)
+    /// A window made small then goes into its app's icon in My Dock, not into the hidden Dock: clicking the app brings it back.
+    static let forMyDock = RealHiding(autohide: true, delay: 1000, minimizeIntoApp: true, keepsMinimize: true)
 
     /// A wait this long is Dockiko's own hiding, never how the Dock was before.
     var isForMyDock: Bool { (delay ?? 0) >= 100 }
+
+    /// The Dock already hides as wanted: only what the wish touches counts.
+    func fits(_ wanted: RealHiding) -> Bool {
+        autohide == wanted.autohide && delay == wanted.delay && (!wanted.keepsMinimize || minimizeIntoApp == wanted.minimizeIntoApp)
+    }
 }
 
 struct RealDockValues: Equatable {
@@ -55,7 +77,7 @@ struct RealDockValues: Equatable {
     static let sizes = 16.0...128.0
 
     /// How the Dock hides: while My Dock hides it, only My Dock changes these.
-    static let hidingKeys = ["autohide", "autohide-delay", "autohide-time-modifier"]
+    static let hidingKeys = ["autohide", "autohide-delay", "autohide-time-modifier", "minimize-to-application"]
 
     /// Every key Dockiko may ever write. "Back to my old Dock" puts exactly these back.
     static let keys = ["tilesize", "magnification", "largesize", "orientation", "autohide", "autohide-delay",
@@ -216,7 +238,8 @@ final class RealDock: ObservableObject {
     var hiding: RealHiding {
         domain.sync()
         return RealHiding(autohide: (domain.read("autohide") as? NSNumber)?.boolValue ?? false,
-                          delay: (domain.read("autohide-delay") as? NSNumber)?.doubleValue)
+                          delay: (domain.read("autohide-delay") as? NSNumber)?.doubleValue,
+                          minimizeIntoApp: (domain.read("minimize-to-application") as? NSNumber)?.boolValue, keepsMinimize: true)
     }
 
     /// Changes the hiding right away, for My Dock ("hide the real Dock").
@@ -227,14 +250,14 @@ final class RealDock: ObservableObject {
             return
         }
         // What the Dock has right now, not what was read before: twice in a row would restart the Dock twice.
-        guard hiding != wanted, keepOriginal() else { return }
+        guard !hiding.fits(wanted), keepOriginal() else { return }
         write(wanted)
         finish()
     }
 
     /// Dockiko quits while it hides the real Dock: the real Dock comes back at once, or it would stay hidden.
     func putBack(_ wanted: RealHiding) {
-        guard hiding != wanted else { return }
+        guard !hiding.fits(wanted) else { return }
         write(wanted)
         domain.sync()
         restart()
@@ -243,6 +266,7 @@ final class RealDock: ObservableObject {
     private func write(_ wanted: RealHiding) {
         domain.write("autohide", wanted.autohide)
         domain.write("autohide-delay", wanted.delay)
+        if wanted.keepsMinimize { domain.write("minimize-to-application", wanted.minimizeIntoApp) }
     }
 
     /// More spaces than this only fill the Dock with nothing.

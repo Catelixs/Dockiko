@@ -44,6 +44,25 @@ enum SelfTest {
         my.startAgain()
         check("Start again fills My Dock and leaves it off", !settings.values.myDock.isOn && settings.values.myDock.isFilled
               && settings.values.myDock.entries.contains { $0.path == "/System/Library/CoreServices/Finder.app" })
+        settings.change { $0.myDock.entries = [.app("/System/Applications/Notes.app"), .folder("Games", ["/System/Applications/Chess.app"]), .app("/System/Applications/Mail.app")] }
+        let games = settings.values.myDock.entries[1]
+        my.remove(games.id)
+        check("removing keeps what was removed", my.lastRemoved?.entry == games && settings.values.myDock.entries.count == 2)
+        my.undoRemove()
+        check("Put back: the folder comes back in its place, with its apps", settings.values.myDock.entries.map(\.id)[1] == games.id
+              && settings.values.myDock.entries[1].apps == ["/System/Applications/Chess.app"] && my.lastRemoved == nil)
+        my.undoRemove()
+        check("putting back twice does nothing more", settings.values.myDock.entries.count == 3)
+
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        func window(_ w: Double, _ h: Double, layer: Int = 0, pid: Int32 = 1) -> [String: Any] {
+            [kCGWindowLayer as String: layer, kCGWindowOwnerPID as String: pid,
+             kCGWindowBounds as String: CGRect(x: 0, y: 0, width: w, height: h).dictionaryRepresentation as NSDictionary]
+        }
+        check("a full screen app is seen", MyDock.fillsScreen(screen, windows: [window(1512, 982)], own: 99, mainTop: 982))
+        check("a big window below the menu bar is no full screen", !MyDock.fillsScreen(screen, windows: [window(1512, 949)], own: 99, mainTop: 982))
+        check("the menu bar or Dockiko itself is no full screen", !MyDock.fillsScreen(screen, windows: [window(1512, 982, layer: 25), window(1512, 982, pid: 99)], own: 99, mainTop: 982))
+
         my.hovered = "a tile that is gone"
         my.rebuild()
         check("a tile that went away is no longer under the mouse", my.hovered == nil)
@@ -303,7 +322,7 @@ enum SelfTest {
         dock.set(.forMyDock)
         domain.sync()
         check("hiding for My Dock: auto-hide on, and a wait so long it never comes up", (domain.read("autohide") as? Bool) == true
-              && (domain.read("autohide-delay") as? Double) == 1000 && restarts == quitBefore + 1)
+              && (domain.read("autohide-delay") as? Double) == 1000 && (domain.read("minimize-to-application") as? Bool) == true && restarts == quitBefore + 1)
         dock.reload()
         check("the page never shows My Dock's long wait as 5 seconds", dock.current.hideDelay == 0.5 && dock.current.autohide)
         dock.myDockHides = true
@@ -317,10 +336,15 @@ enum SelfTest {
         dock.myDockHides = false
         domain.write("tilesize", 40)
         let quitBefore2 = restarts
+        let older = try? JSONDecoder().decode(RealHiding.self, from: Data(#"{"autohide":false,"delay":0.3}"#.utf8))
+        check("hiding kept by an older version leaves windows-into-app alone", older?.keepsMinimize == false && older?.autohide == false)
+        check("hiding for My Dock also puts windows into their app", RealHiding.forMyDock.minimizeIntoApp == true
+              && !RealHiding(autohide: true, delay: 1000, minimizeIntoApp: false, keepsMinimize: true).fits(.forMyDock)
+              && RealHiding(autohide: true, delay: 1000, minimizeIntoApp: false, keepsMinimize: true).fits(RealHiding(autohide: true, delay: 1000)))
         check("a wait that long is never taken as the old one", RealHiding.forMyDock.isForMyDock && !RealHiding(autohide: true, delay: 0.5).isForMyDock)
-        dock.putBack(RealHiding(autohide: false, delay: nil))
+        dock.putBack(RealHiding(autohide: false, delay: nil, minimizeIntoApp: nil, keepsMinimize: true))
         check("quitting puts the hidden Dock back, with one restart", (domain.read("autohide") as? Bool) == false
-              && domain.read("autohide-delay") == nil && restarts == quitBefore2 + 1)
+              && domain.read("autohide-delay") == nil && domain.read("minimize-to-application") == nil && restarts == quitBefore2 + 1)
         dock.putBack(RealHiding(autohide: false, delay: nil))
         check("nothing to put back restarts nothing", restarts == quitBefore2 + 1)
 

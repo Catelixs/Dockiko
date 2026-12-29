@@ -341,7 +341,10 @@ struct RealDockPage: View {
         Card(title: L("Apps and windows")) {
             SwitchRow(L("Show recent apps"), help: L("Apps you used lately, in an extra part of the Dock."), $dock.draft.showsRecents)
             SwitchRow(L("Bounce when an app opens"), $dock.draft.bouncesOnOpen)
-            SwitchRow(L("Put windows into their app's icon"), help: L("A window you make small goes into the icon of its app, not next to the bin."), $dock.draft.minimizeIntoApp)
+            SwitchRow(L("Put windows into their app's icon"), help: dock.myDockHides
+                      ? L("On while My Dock takes the place of this Dock: a window you make small goes into its app. Click the app in My Dock to get it back.")
+                      : L("A window you make small goes into the icon of its app, not next to the bin."), $dock.draft.minimizeIntoApp)
+                .disabled(dock.myDockHides)
             Picker(L("Effect when a window gets small"), selection: $dock.draft.minimizeEffect) {
                 ForEach(MinimizeEffect.allCases) { Text($0.title).tag($0) }
             }
@@ -477,6 +480,7 @@ struct OpenNowRow: View {
 struct MyDockPage: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var real = RealDock.shared
+    @ObservedObject private var myDock = MyDock.shared
     @Local private var openFolder: UUID?
 
     /// One of the two own colours, as a colour well can change it.
@@ -558,6 +562,9 @@ struct MyDockPage: View {
         Card(title: L("Edit My Dock"), subtitle: L("Drag to change the order. You can also drop apps on My Dock itself.")) {
             DockEditorPreview(settings: settings)
             OpenNowRow(entries: my.entries)
+            if let removed = myDock.lastRemoved {
+                Hint(text: L("“%@” was removed from My Dock.", removed.entry.name), button: L("Put back")) { myDock.undoRemove() }
+            }
             List {
                 ForEach(my.entries) { entry in entryRow(entry) }
                     .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
@@ -617,7 +624,7 @@ struct MyDockPage: View {
                 settings.change { $0.myDock.autoHides = on; if both { $0.myDock.hidesRealDock = true } }
                 if both { ViewState.shared.message = L("Your real Dock now stays away too, or both would come up at the edge together. Press ⌥⌘D to show it.") }
             }))
-            SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
+            SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Windows you make small go into their app in My Dock. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
             if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
                 Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
                      button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
@@ -645,7 +652,7 @@ struct MyDockPage: View {
                     Button(openFolder == entry.id ? L("Done") : L("Change")) { openFolder = openFolder == entry.id ? nil : entry.id }
                 }
                 Spacer()
-                Button { settings.change { $0.myDock.entries.removeAll { $0.id == entry.id } } } label: { Image(systemName: "minus.circle") }
+                Button { MyDock.shared.remove(entry.id) } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.borderless).help(L("Remove from My Dock")).accessibilityLabel(L("Remove from My Dock"))
             }
             if entry.isFolder, openFolder == entry.id {
