@@ -584,17 +584,6 @@ enum SelfTest {
         my.play(.glow, on: "x")
         check("calm mode plays no open effect", my.moving == nil)
         settings.change { $0.calm = false }
-        let odd = #"{"name": "F", "apps": [], "symbol": "../../etc", "tint": 4294967295}"#
-        let entry = try? JSONDecoder().decode(DockEntry.self, from: Data(odd.utf8))
-        check("a folder only gets a known symbol", entry?.symbol == nil && entry?.tint == 0xFFFFFF)
-        var games = DockEntry.folder("Games")
-        (games.symbol, games.tint) = ("gamecontroller.fill", 0x4CD964)
-        let app = try? JSONDecoder().decode(DockEntry.self, from: Data(#"{"name": "A", "path": "/Applications/A.app", "symbol": "star.fill"}"#.utf8))
-        check("an app gets no folder icon", app?.symbol == nil)
-        settings.change { $0.myDock.entries = [games] }
-        var back = MyDockSettings()
-        (try? DockFile.read(DockFile(settings.values.myDock).data()))?.apply(to: &back)
-        check("a folder icon goes along in a Dock file", back.entries.first?.symbol == "gamecontroller.fill" && back.entries.first?.tint == 0x4CD964)
         let keys = MyDockKey.allCases.compactMap(\.key).map { "\($0.code)-\($0.modifiers)" }
         check("every My Dock shortcut is different and starts off", Set(keys).count == keys.count && Preferences().myDockKey == .off)
         // Looks in a file.

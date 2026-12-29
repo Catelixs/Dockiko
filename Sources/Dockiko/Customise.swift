@@ -317,56 +317,6 @@ struct DockMenu: View {
     }
 }
 
-/// Choose the icon of a folder: the apps inside, or a symbol on a colour.
-struct FolderIconMenu: View {
-    let entry: DockEntry
-    let change: (String?, UInt32?) -> Void
-
-    var body: some View {
-        // The icon itself, and a small menu next to it: a menu's own label cannot show a drawn icon.
-        HStack(spacing: 6) {
-            FolderIcon(entry: entry, side: 28, dark: false).frame(width: 28, height: 28)
-            menu
-        }
-    }
-
-    private var menu: some View {
-        Menu {
-            Button(L("The apps inside")) { change(nil, nil) }
-            Divider()
-            ForEach(DockEntry.symbols, id: \.self) { symbol in
-                Button { change(symbol, entry.tint) } label: { Label(symbol, systemImage: symbol).labelStyle(.iconOnly) }
-            }
-            if entry.symbol != nil {
-                Divider()
-                Picker(L("Colour"), selection: Binding(get: { entry.tint ?? DockEntry.tints[0] }, set: { change(entry.symbol, $0) })) {
-                    ForEach(Array(DockEntry.tints.enumerated()), id: \.element) { index, tint in
-                        Label { Text(Self.colourNames[index]) } icon: { Image(nsImage: Self.swatch(tint)) }.tag(tint)
-                    }
-                }
-            }
-        } label: {
-            Text(L("Icon"))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(L("Icon of the folder"))
-        .accessibilityLabel(L("Icon of the folder"))
-    }
-
-    static var colourNames: [String] { [L("Orange"), L("Yellow"), L("Green"), L("Blue"), L("Purple"), L("Pink"), L("Grey"), L("Black")] }
-
-    /// A small round colour for the menu.
-    static func swatch(_ hex: UInt32) -> NSImage {
-        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
-            NSColor(srgbRed: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, alpha: 1).setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-            return true
-        }
-        return image
-    }
-}
-
 /// Your own looks in a file, to keep or to share. Only looks: no apps, nothing else of the Mac.
 struct LooksFile: Codable {
     static let kindName = "Dockiko Looks"

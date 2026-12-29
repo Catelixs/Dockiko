@@ -90,9 +90,7 @@ struct DockFile: Codable, Equatable {
                 return isApp(path) && seen.insert(path).inserted ? DockEntry(name: entry.name.isEmpty ? Apps.name(of: path) : entry.name, path: path) : nil
             }
             var inFolder = Set<String>()
-            var folder = DockEntry.folder(entry.name.isEmpty ? L("Folder") : entry.name, Array(entry.apps.filter { isApp($0) && inFolder.insert($0).inserted }.prefix(200)))
-            (folder.symbol, folder.tint) = (entry.symbol.flatMap { DockEntry.symbols.contains($0) ? $0 : nil }, entry.tint.map { $0 & 0xFFFFFF })
-            return folder
+            return .folder(entry.name.isEmpty ? L("Folder") : entry.name, Array(entry.apps.filter { isApp($0) && inFolder.insert($0).inserted }.prefix(200)))
         }
         .prefix(MyDockSettings.maxEntries).map { $0 }
         my.theme = theme

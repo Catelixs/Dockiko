@@ -735,11 +735,7 @@ struct MyDockPage: View {
                     Text(entry.name)
                     if !Apps.exists(path) { Text(L("(not found)")).foregroundColor(.secondary) }
                 } else {
-                    FolderIconMenu(entry: entry) { symbol, tint in
-                        settings.change { prefs in
-                            if let i = prefs.myDock.entries.firstIndex(where: { $0.id == entry.id }) { (prefs.myDock.entries[i].symbol, prefs.myDock.entries[i].tint) = (symbol, tint) }
-                        }
-                    }
+                    FolderIcon(entry: entry, side: 28, dark: false).frame(width: 28, height: 28)
                     TextField(L("Name of the folder"), text: Binding(get: { entry.name }, set: { new in rename(entry.id, String(new.prefix(40))) }))
                         .textFieldStyle(.roundedBorder).frame(maxWidth: 200)
                     Text(entry.apps.count == 1 ? L("1 app") : L("%@ apps", "\(entry.apps.count)")).foregroundColor(.secondary)

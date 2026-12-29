@@ -69,14 +69,6 @@ struct DockEntry: Codable, Identifiable, Equatable {
     var apps: [String] = []
     /// Room between apps; nil for an app or a folder.
     var space: SpaceKind?
-    /// A folder's own icon: a symbol on a colour. Nil: the apps inside show.
-    var symbol: String?
-    var tint: UInt32?
-
-    /// The symbols a folder can get (only these, so a file can never ask for something odd).
-    static let symbols = ["star.fill", "briefcase.fill", "gamecontroller.fill", "paintbrush.fill", "music.note", "hammer.fill",
-                          "book.fill", "heart.fill", "globe", "camera.fill", "chevron.left.forwardslash.chevron.right", "folder.fill"]
-    static let tints: [UInt32] = [0xFF8A3D, 0xFFC83D, 0x4CD964, 0x2FB8FF, 0x5856D6, 0xFF5AA5, 0x8E8E93, 0x1C1C1E]
 
     var isFolder: Bool { path == nil && space == nil }
     /// What to call it in a list or a menu.
@@ -97,11 +89,8 @@ struct DockEntry: Codable, Identifiable, Equatable {
         path = c.value(.path, nil as String?)
         apps = Array(c.value(.apps, [String]()).prefix(200))
         space = c.value(.space, nil as SpaceKind?)
-        symbol = c.value(.symbol, nil as String?).flatMap { Self.symbols.contains($0) ? $0 : nil }
-        tint = c.value(.tint, nil as UInt32?).map { $0 & 0xFFFFFF }
         // A space is only room (a label only has its name): never an app or a folder at the same time.
         if let space { (path, apps) = (nil, []); if space != .label { name = "" } else { name = String(name.prefix(30)) } }
-        if !isFolder { (symbol, tint) = (nil, nil) }
     }
 }
 
@@ -1296,22 +1285,8 @@ struct FolderIcon: View {
     let dark: Bool
 
     var body: some View {
-        if let symbol = entry.symbol {
-            // An icon of its own: a symbol on a colour.
-            let colour = Color(hex: entry.tint ?? 0xFF8A3D)
-            RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
-                .fill(LinearGradient(colors: [colour.opacity(0.85), colour], startPoint: .top, endPoint: .bottom))
-                .overlay(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous).strokeBorder(.white.opacity(0.45), lineWidth: 1))
-                .overlay(Image(systemName: symbol).font(.system(size: side * 0.42, weight: .semibold)).foregroundColor(.white))
-                .padding(side * 0.06)
-        } else {
-            appsInside
-        }
-    }
-
-    private var appsInside: some View {
         let apps = Array(entry.apps.filter(Apps.exists).prefix(4))
-        return RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+        RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
             .fill((dark ? Color.white : Color.white).opacity(dark ? 0.16 : 0.42))
             .overlay(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 1))
             .overlay {
