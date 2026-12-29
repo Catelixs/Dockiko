@@ -40,7 +40,9 @@ struct RealHiding: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         autohide = c.value(.autohide, false)
-        delay = c.value(.delay, nil as Double?)
+        // Only "before" is ever stored: a wait that is no number, below zero or My Dock's own long one is not
+        // how the Dock was, and putting it back would leave the Dock hidden. Then macOS's normal wait.
+        delay = c.value(.delay, nil as Double?).flatMap { $0.isFinite && $0 >= 0 && $0 < 100 ? $0 : nil }
         minimizeIntoApp = c.value(.minimizeIntoApp, nil as Bool?)
         keepsMinimize = c.value(.keepsMinimize, false)
     }

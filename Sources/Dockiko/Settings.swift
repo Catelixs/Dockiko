@@ -123,6 +123,7 @@ final class AppSettings: ObservableObject {
     }
     /// The file could not be read; a copy was kept.
     private(set) var isDamaged = false
+    static let maxBytes = 5_000_000
     /// Some profiles could not be read and were left out; a copy of the file was kept.
     private(set) var lostProfiles = false
     /// The last save failed: said once, not again for every change.
@@ -134,7 +135,12 @@ final class AppSettings: ObservableObject {
     init(file: URL = AppInfo.home.appendingPathComponent("settings.json")) {
         self.file = file
         var loaded = Preferences()
-        if let data = try? Data(contentsOf: file) {
+        // A settings file is a few kilobytes; one of many megabytes is not Dockiko's: kept aside, never read whole.
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        if size > Self.maxBytes {
+            isDamaged = true
+            Self.keepCopy(of: file)
+        } else if let data = try? Data(contentsOf: file) {
             if let read = try? JSONDecoder().decode(Preferences.self, from: data) {
                 loaded = read
                 let raw = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["profiles"] as? [Any]
