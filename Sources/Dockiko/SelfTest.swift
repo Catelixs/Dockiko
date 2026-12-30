@@ -711,11 +711,29 @@ enum SelfTest {
         check("a Dock file from outside brings no folder of the Mac", !outside.entries.contains { $0.place != nil })
         check("a Dock file from outside cannot rename an app", outside.entries.first?.name == Apps.name(of: "/System/Applications/Calculator.app"))
 
+        // Break (30 Dec): other spellings and other doors.
+        let user = home.path
+        let sneaky = [user.lowercased(), user.uppercased(), user + "/", user + "/.", "/system/Applications/Calculator.app", "/SYSTEM/Library",
+                      "/System", "/applications", "/library", "/users", "/Users/../Users/" + (user as NSString).lastPathComponent]
+        let refused = sneaky.filter { !Trash.mayThrowAway(URL(fileURLWithPath: $0)) }
+        check("the Trash refuses other spellings of the home folder and macOS", refused.count == sneaky.count)
+        if refused.count != sneaky.count { print("       let through: \(Set(sneaky).subtracting(refused).sorted())") }
+        let injections = ["public.text\" || kMDItemFSName == \"*", "a b", "public.text)", "x\u{0}y", "pub*", String(repeating: "a", count: 300)]
+        check("no kind name can change the question to Spotlight", injections.allSatisfy { !RecentFiles.isSafeType($0) } && RecentFiles.isSafeType("public.plain-text"))
+        let trick = #"{"kind": "Dockiko Dock", "entries": [{"name": "Werk", "apps": ["/Applications/Safari.app"], "place": "/Users"}, {"name": "x", "place": "relative/path"}, {"name": "Safari", "path": "/tmp/../Applications/Fake.app/"}, {"isTrash": true, "place": "/tmp"}]}"#
+        let tricked = (try? DockFile.read(Data(trick.utf8)))?.fromOutside
+        var landed = MyDockSettings()
+        tricked?.apply(to: &landed)
+        check("a made-up Dock file brings no folder of the Mac by any door", tricked != nil && !landed.entries.contains { $0.place != nil })
+        check("a made-up Dock file cannot name an app Safari", !landed.entries.contains { $0.path != nil && $0.name == "Safari" })
+
         // Ikooniko: only an app of its own, and only when Ikooniko says it can.
         check("Ikooniko is never asked about apps of macOS itself", !IkoonikoLink.canChange("/System/Applications/Calculator.app"))
         check("Ikooniko's features are read from its answer", IkoonikoLink.features(in: ["features": "status,style, open-app"]).contains("open-app")
               && IkoonikoLink.features(in: nil).isEmpty)
         check("a test copy never opens Ikooniko", !IkoonikoLink.isInstalled)
+        check("a feature that only looks like open-app does not count", !IkoonikoLink.features(in: ["features": "open-apps,xopen-app,OPEN-APP"]).contains(IkoonikoLink.feature)
+              && !IkoonikoLink.features(in: ["features": 42]).contains(IkoonikoLink.feature))
     }
 
     private static func placesAndRules(_ folder: URL) {

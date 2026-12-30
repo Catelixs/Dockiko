@@ -15,11 +15,14 @@ enum Trash {
 
     /// Only files and folders someone can throw away: never a whole disk, the home folder, or a part of macOS itself.
     static func mayThrowAway(_ url: URL) -> Bool {
-        let path = url.standardizedFileURL.path
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
-        guard url.isFileURL, path != "/", path != home, !path.hasPrefix("/System/"), path != "/Applications", path != "/Users", path != "/Library" else { return false }
+        guard url.isFileURL else { return false }
+        // The disk of a Mac does not care about capitals, so neither does this check.
+        let path = url.standardizedFileURL.path.lowercased()
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path.lowercased()
+        let kept: Set<String> = ["/", home, "/system", "/applications", "/users", "/library", "/volumes", "/private", "/usr", "/bin", "/sbin", "/etc", "/var", "/opt", "/cores"]
+        guard !kept.contains(path), !path.hasPrefix("/system/") else { return false }
         if (try? url.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true { return false }
-        return FileManager.default.fileExists(atPath: path)
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     /// Files dropped on the Trash in My Dock go to the Trash, as in the real Dock.
