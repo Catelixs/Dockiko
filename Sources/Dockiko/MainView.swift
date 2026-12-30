@@ -164,6 +164,44 @@ struct Card<Content: View>: View {
     }
 }
 
+/// A part you read once: only its title, until you click it or find it with "Search the settings".
+struct FoldCard<Content: View>: View {
+    let title: String
+    let text: String
+    /// Open without a click: what you chose needs what is in it.
+    var opens = false
+    @ViewBuilder var content: Content
+    @Local private var isOpen = false
+    @ObservedObject private var found = Found.shared
+
+    var body: some View {
+        let shows = isOpen || opens
+        VStack(alignment: .leading, spacing: 12) {
+            Button { isOpen = !shows } label: {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    if !opens { Image(systemName: "chevron.right").font(.callout.weight(.semibold)).foregroundColor(.secondary).rotationEffect(.degrees(shows ? 90 : 0)) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(shows ? L("Open") : L("Closed"))
+            if shows {
+                Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                content
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.background.opacity(0.72)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .modifier(FoundMark(title: title, corner: 18))
+        .onAppear { if found.titles.contains(title) { isOpen = true } }
+        .onChange(of: found.titles) { titles in if titles.contains(title) { isOpen = true } }
+    }
+}
+
 struct Banner: View {
     let text: String
     let close: () -> Void
@@ -857,12 +895,12 @@ struct SearchPage: View {
                 (prefs.search.isOn, prefs.search.hotKey, prefs.search.searchesFiles) = (d.isOn, d.hotKey, d.searchesFiles)
             }
         }
-        Card(title: L("And Spotlight itself?"), subtitle: L("macOS does not let other apps change how Spotlight looks: its colours, size and place are fixed. That is why Dockiko has a search bar of its own, with themes and Find match. In System Settings you can choose what Spotlight shows, and which folders it skips.")) {
+        FoldCard(title: L("And Spotlight itself?"), text: L("macOS does not let other apps change how Spotlight looks: its colours, size and place are fixed. That is why Dockiko has a search bar of its own, with themes and Find match. In System Settings you can choose what Spotlight shows, and which folders it skips.")) {
             Button(L("Open Spotlight settings")) {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Spotlight-Settings.extension") { NSWorkspace.shared.open(url) }
             }
         }
-        Card(title: L("Use ⌘ Space for Dockiko"), subtitle: L("⌘ Space belongs to Spotlight. Dockiko never changes that by itself, but you can do it in three steps:")) {
+        FoldCard(title: L("Use ⌘ Space for Dockiko"), text: L("⌘ Space belongs to Spotlight. Dockiko never changes that by itself, but you can do it in three steps:"), opens: s.hotKey == .commandSpace) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L("1. Open System Settings → Keyboard → Keyboard Shortcuts → Spotlight."))
                 Text(L("2. Turn off \"Show Spotlight search\"."))

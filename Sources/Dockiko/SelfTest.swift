@@ -155,6 +155,17 @@ enum SelfTest {
             let picture = NSHostingView(rootView: DockRow(my: my, entries: my.entries, side: side).fixedSize())
             off = max(off, abs(picture.fittingSize.width - length))
         } }
+        // Dragged to the middle of every place it lands exactly there, and the others keep their order.
+        var badMoves = 0
+        for side in [12.0, 34, 61.5] { for from in my.entries.indices { for to in my.entries.indices {
+            var want = my.entries
+            want.insert(want.remove(at: from), at: to)
+            let spot = DockRow.spots(want, side: side, spacing: 0.18).tiles[to], id = my.entries[from].id
+            if DockRow.moved(my.entries, id, to: (spot.lowerBound + spot.upperBound) / 2, side: side, spacing: 0.18).map(\.id) != want.map(\.id) { badMoves += 1 }
+            if DockRow.moved(my.entries, id, to: -500, side: side, spacing: 0.18).first?.id != id || DockRow.moved(my.entries, id, to: 9000, side: side, spacing: 0.18).last?.id != id { badMoves += 1 }
+        } } }
+        check("an icon dragged in the window lands where the mouse is (\(badMoves) wrong)", badMoves == 0)
+        check("dragging what is no longer there changes nothing", DockRow.moved(my.entries, UUID(), to: 50, side: 34, spacing: 0.18) == my.entries)
         check("the Dock in the window knows which icon the mouse is on, also between two (\(wrong) wrong)", wrong == 0)
         check("the Dock in the window is as long as was counted (\(off) off)", off < 3)
         check("an empty Dock in the window has only a bar", DockRow.part(at: 5, entries: [], side: 34, spacing: 0.18) == .bar)

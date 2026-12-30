@@ -98,7 +98,7 @@ private struct StageLine: View {
 
     var body: some View {
         let text = trying.offer?.text ?? part?.text
-        Text(text ?? L("Click a part of your Dock to change it"))
+        Text(text ?? L("Click a part to change it, or drag an icon to another place"))
             .font(.caption.weight(text == nil ? .regular : .medium)).lineLimit(1).minimumScaleFactor(0.8)
             .foregroundColor(text == nil ? .secondary : .primary)
             .frame(height: 16)
@@ -116,6 +116,10 @@ private struct StageDock: View {
     @Local private var at: UUID?
     @Local private var opening: UUID?
     @Local private var motion = TileMotion()
+    /// The icon you drag, and where the mouse is. Goes away by itself, also when the drag is broken off.
+    @GestureState private var drag: Drag?
+
+    private struct Drag: Equatable { var id: UUID; var x: Double; var y: Double }
 
     var body: some View {
         var my = trying.shown(settings.values.myDock)
@@ -123,7 +127,7 @@ private struct StageDock: View {
         // A movement needs something that moves: without an effect under the mouse, icons get bigger for a moment.
         if show == .mouse && trying.offer?.id.hasPrefix("curve") == true && my.underMouse == .none { my.underMouse = .magnify }
         var over = at
-        if over == nil, case .icon(let id) = part { over = id }
+        if over == nil, drag == nil, case .icon(let id) = part { over = id }
         return GeometryReader { geo in
             let side = DockRow.fit(my, in: geo.size, most: 0.72)
             Group {
@@ -164,7 +168,10 @@ private struct StageDock: View {
     private func row(_ my: MyDockSettings, _ side: Double, _ over: UUID?, _ still: Bool) -> some View {
         // The mouse is measured on a frame as long as the Dock at rest, never on the icons that grow.
         let touched = { (x: Double) in DockRow.part(at: x, entries: my.entries, side: side, spacing: my.spacing) }
-        return DockRow(my: my, entries: my.entries, side: side, over: over, opening: opening, motion: motion, still: still, isLit: part == .bar)
+        let shown = drag.map { Self.moved(my.entries, $0, side: side, spacing: my.spacing) } ?? my.entries
+        let row = DockRow(my: my, entries: shown, side: side, over: over, opening: opening, motion: motion, still: still, isLit: part == .bar && drag == nil, lifted: drag?.id)
+        return row
+            .animation(still ? nil : .spring(response: 0.25, dampingFraction: 0.85), value: shown.map(\.id))
             .frame(width: my.entries.isEmpty ? nil : DockRow.spots(my.entries, side: side, spacing: my.spacing).length)
             .contentShape(Rectangle())
             .onContinuousHover { phase in
@@ -172,7 +179,28 @@ private struct StageDock: View {
                 if case .active(let point) = phase { now = touched(point.x) }
                 if part != now { part = now }
             }
+            .overlay(alignment: .topLeading) {
+                if let drag, let entry = my.entries.first(where: { $0.id == drag.id }), entry.space == nil {
+                    row.icon(entry, DockBackground.isDark(my.theme)).frame(width: side * 1.15, height: side * 1.15)
+                        .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
+                        .position(x: drag.x, y: drag.y).allowsHitTesting(false)
+                }
+            }
             .onTapGesture { state.section = touched($0.x) == .bar ? .bar : .icons }
+            .gesture(DragGesture(minimumDistance: 6).updating($drag) { now, drag, _ in
+                guard let id = drag?.id ?? DockRow.entry(at: now.startLocation.x, entries: my.entries, side: side, spacing: my.spacing) else { return }
+                drag = Drag(id: id, x: now.location.x, y: now.location.y)
+            }.onEnded { end in
+                guard let id = DockRow.entry(at: end.startLocation.x, entries: my.entries, side: side, spacing: my.spacing) else { return }
+                let drag = Drag(id: id, x: end.location.x, y: end.location.y)
+                settings.change { $0.myDock.entries = Self.moved($0.myDock.entries, drag, side: side, spacing: my.spacing) }
+            })
+    }
+
+    /// The order with the dragged icon where the mouse is. Far above or below the Dock it goes back to its own place.
+    private static func moved(_ entries: [DockEntry], _ drag: Drag, side: Double, spacing: Double) -> [DockEntry] {
+        guard drag.y > -side * 1.5, drag.y < side * 3 else { return entries }
+        return DockRow.moved(entries, drag.id, to: drag.x, side: side, spacing: spacing)
     }
 }
 
@@ -190,6 +218,8 @@ struct DockRow: View {
     var still = true
     /// The mouse is on the bar, beside the icons.
     var isLit = false
+    /// The icon that is dragged: its place stays open, the icon itself is with the mouse.
+    var lifted: UUID?
     var empty = L("Empty: add apps.")
 
     /// How big an icon can be so the whole bar fits.
@@ -235,6 +265,25 @@ struct DockRow: View {
         return .icon(entries[index].id)
     }
 
+    /// The tile at a place, also a space, a line or a label; nil at the ends of the bar and between two of those.
+    static func entry(at x: Double, entries: [DockEntry], side: Double, spacing: Double) -> UUID? {
+        if case .icon(let id) = part(at: x, entries: entries, side: side, spacing: spacing) { return id }
+        return zip(spots(entries, side: side, spacing: spacing).tiles, entries).first { $0.0.contains(x) }?.1.id
+    }
+
+    /// The order after a tile is dragged to `x`: the place where its middle is nearest to the mouse.
+    static func moved(_ entries: [DockEntry], _ id: UUID, to x: Double, side: Double, spacing: Double) -> [DockEntry] {
+        guard let from = entries.firstIndex(where: { $0.id == id }) else { return entries }
+        var others = entries
+        let entry = others.remove(at: from)
+        let own = spots([entry], side: side, spacing: spacing).tiles[0], half = (own.upperBound - own.lowerBound) / 2
+        let rest = spots(others, side: side, spacing: spacing).tiles
+        let starts = rest.map(\.lowerBound) + [(rest.last?.upperBound ?? 0) + side * spacing]
+        let place = starts.indices.min { abs(starts[$0] + half - x) < abs(starts[$1] + half - x) } ?? from
+        others.insert(entry, at: place)
+        return others
+    }
+
     private static func labelFont(_ side: Double) -> Double { max(10 * side / 34, 7) }
 
     private func pose(_ index: Int, _ at: Int?) -> (scale: Double, motion: TileMotion) {
@@ -253,10 +302,10 @@ struct DockRow: View {
         HStack(alignment: .bottom, spacing: side * my.spacing) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 if entry.space != nil {
-                    space(entry, scale, dark)
+                    space(entry, scale, dark).opacity(entry.id == lifted ? 0.5 : 1)
                 } else {
                     let pose = pose(index, at)
-                    icon(entry, dark)
+                    icon(entry, dark).opacity(entry.id == lifted ? 0 : 1)
                         .frame(width: side * pose.scale, height: side * pose.scale)
                         .moved(entry.id == opening ? motion : pose.motion, size: side)
                         .frame(height: side, alignment: .bottom)
@@ -289,7 +338,7 @@ struct DockRow: View {
         .padding(.vertical, 4)
     }
 
-    @ViewBuilder private func icon(_ entry: DockEntry, _ dark: Bool) -> some View {
+    @ViewBuilder func icon(_ entry: DockEntry, _ dark: Bool) -> some View {
         if entry.isTrash {
             TrashIcon()
         } else if let place = entry.place {

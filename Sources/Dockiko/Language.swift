@@ -18,7 +18,7 @@ enum Translations {
     static let dutch: [String: String] = [
         "A picture or a GIF of your own. Dockiko makes it small, so it fits.": "Een eigen plaatje of GIF. Dockiko maakt het klein, zodat het past.",
         "Bar": "Balk",
-        "Click a part of your Dock to change it": "Klik op een deel van je Dock om het te veranderen",
+        "Click a part to change it, or drag an icon to another place": "Klik op een deel om het te veranderen, of sleep een icoontje naar een andere plek",
         "How it moves": "Hoe het beweegt",
         "Icons": "Icoontjes",
         "Makes a theme from the colours of your wallpaper. Every click is another idea.": "Maakt een thema van de kleuren van je achtergrond. Elke klik is een ander idee.",
@@ -399,7 +399,7 @@ enum Translations {
         "None": "Geen",
         "Off": "Uit",
         "Only the question \"what is the newest version?\" goes to GitHub. Nothing about you or your Mac.": "Alleen de vraag \"wat is de nieuwste versie?\" gaat naar GitHub. Niets over jou of je Mac.",
-        "Open": "Open",
+        "Open": "Open", "Closed": "Dicht",
         "Open %@": "Open %@",
         "Open Dockiko": "Open Dockiko",
         "Open Dockiko…": "Open Dockiko…",

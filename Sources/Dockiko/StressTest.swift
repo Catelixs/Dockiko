@@ -58,6 +58,32 @@ enum StressTest {
         }
         settings.change { $0.myDock.entries = [.app("/System/Applications/Mail.app")]; $0.myDock.iconSize = 48 }
         print("click on an icon: \(click(460, fromTop: 139)), on the bar beside it: \(click(460 + 21, fromTop: 139))")
+        let paths = ["Mail", "Notes", "Maps", "Music", "Home"].map { "/System/Applications/\($0).app" }
+        settings.change { $0.myDock.entries = paths.map(DockEntry.app) }
+        wait(0.6)
+        let side = min(48 * 0.72, 128), spots = DockRow.spots(settings.values.myDock.entries, side: side, spacing: settings.values.myDock.spacing)
+        func x(_ n: Int) -> Double { 460 - spots.length / 2 + (spots.tiles[n].lowerBound + spots.tiles[n].upperBound) / 2 }
+        func order() -> String { settings.values.myDock.entries.map(\.name).joined(separator: " ") }
+        /// Drags inside the program itself, step by step, `up` points higher at the end.
+        func drag(_ from: Int, to: Int, up: Double = 0) {
+            let start = NSPoint(x: x(from), y: window.frame.height - 139), view = window.contentView?.hitTest(start)
+            func send(_ kind: NSEvent.EventType, _ at: NSPoint, _ body: (NSEvent) -> Void) {
+                if let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { body(event) }
+                wait(0.03)
+            }
+            send(.leftMouseDown, start) { view?.mouseDown(with: $0) }
+            let end = NSPoint(x: x(to), y: start.y + up)
+            for n in 1...12 { send(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * Double(n) / 12, y: start.y + up * Double(n) / 12)) { view?.mouseDragged(with: $0) } }
+            send(.leftMouseUp, end) { view?.mouseUp(with: $0) }
+            wait(0.4)
+        }
+        print("before: \(order())")
+        drag(0, to: 3); print("first to the fourth place: \(order())")
+        drag(4, to: 0); print("last to the first place: \(order())")
+        let was = order()
+        drag(1, to: 4, up: -300); print("dropped far away: \(order() == was ? "stays" : "MOVED: " + order())")
+        state.undo(); state.undo(); print("undone twice: \(order())")
         let theme = settings.values.myDock.theme
         settings.change { $0.myDock.theme = theme == .night ? .sun : .night }
         _ = click(60, fromTop: 87)
