@@ -402,6 +402,13 @@ enum SelfTest {
         dock.apply()
         check("no Put back after you changed something yourself", !dock.canUndoChoice)
         dock.myDockHides = true
+        let hidden = dock.current
+        dock.useWhenShown(.bigAndClear, tries: 0)
+        let waited = dock.current == hidden
+        dock.myDockHides = false
+        dock.useWhenShown(.bigAndClear)
+        check("a choice waits until the Dock of macOS is back", waited && dock.current.size == 80 && !dock.current.autohide)
+        dock.myDockHides = true
         let hiddenRestarts = restarts
         dock.use(.smallAndQuick)
         check("no ready-made choice while My Dock hides the real Dock", restarts == hiddenRestarts && !dock.hasChanges)

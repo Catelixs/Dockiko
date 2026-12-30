@@ -290,6 +290,26 @@ final class RealDock: ObservableObject {
         apply()
     }
 
+    /// While My Dock takes the place of this Dock: asks first, brings this Dock back, and then uses the choice.
+    func askToShow(_ choice: DockChoice) {
+        let alert = NSAlert()
+        alert.messageText = L("Show the Dock of macOS again, with “%@”?", choice.title)
+        alert.informativeText = L("My Dock takes its place now, so you would not see this choice. My Dock stays; you can hide the Dock of macOS again at My Dock › Place.")
+        alert.addButton(withTitle: L("Show"))
+        alert.addButton(withTitle: L("Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        AppSettings.shared.change { $0.myDock.hidesRealDock = false }
+        useWhenShown(choice)
+    }
+
+    /// Waits until this Dock is really back (it restarts for that), a few seconds at most.
+    func useWhenShown(_ choice: DockChoice, tries: Int = 30) {
+        let isBack = !myDockHides && !isBusy && (AppInfo.isTest || MyDock.shared.pendingWish == nil)
+        if isBack { return use(choice) }
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.useWhenShown(choice, tries: tries - 1) }
+    }
+
     /// Only while the Dock is still as the choice made it, so nothing you changed afterwards is lost.
     var canUndoChoice: Bool { !myDockHides && beforeChoice.map { $0.new.changes(from: current).isEmpty } ?? false }
 

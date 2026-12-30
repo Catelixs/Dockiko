@@ -495,12 +495,13 @@ struct RealDockPage: View {
     }
 
     @ViewBuilder private var size: some View {
-        Card(title: L("Ready-made choices"), subtitle: L("One click, and the Dock changes at once. Its place on the screen and your apps stay.")) {
+        Card(title: L("Ready-made choices"), subtitle: dock.myDockHides ? L("My Dock takes its place now. Pick one, and the Dock of macOS comes back with it.")
+             : L("One click, and the Dock changes at once. Its place on the screen and your apps stay.")) {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(DockChoice.allCases) { choice in
                     let values = choice.values(from: dock.current)
-                    let on = values.changes(from: dock.current).isEmpty
-                    Button { dock.use(choice) } label: {
+                    let on = !dock.myDockHides && values.changes(from: dock.current).isEmpty
+                    Button { if dock.myDockHides { dock.askToShow(choice) } else { dock.use(choice) } } label: {
                         VStack(spacing: 5) {
                             DockPreview(values: values).frame(height: 72)
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.accent : .clear, lineWidth: 3))
@@ -516,7 +517,7 @@ struct RealDockPage: View {
             }
             if dock.canUndoChoice { Button(L("Put back")) { dock.undoChoice() } }
         }
-        .disabled(dock.isBusy || dock.myDockHides)
+        .disabled(dock.isBusy)
         Card {
             SliderRow(title: L("Size of the icons"), symbol: "arrow.up.left.and.arrow.down.right", value: $dock.draft.size, range: RealDockValues.sizes, unit: "pt")
             SwitchRow(L("Make icons bigger under the mouse"), symbol: "cursorarrow.rays", help: L("Called magnification. The icon under your mouse grows."), $dock.draft.magnifies)

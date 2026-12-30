@@ -823,7 +823,11 @@ final class MyDock: ObservableObject {
         let o = options
         var list: [DockTile] = []
         let running = OpenApps.list
-        let runningPaths = Set(running.compactMap(\.path))
+        var runningPaths = Set(running.compactMap(\.path))
+        #if DEBUG
+        // Pictures for the GitHub page: a mark under every app, without opening them all.
+        if CommandLine.arguments.contains("--all-open") { runningPaths = Set(o.entries.compactMap(\.path)) }
+        #endif
         for entry in o.entries {
             if let place = entry.place {
                 guard Places.isFolder(place) else { continue }
