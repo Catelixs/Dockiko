@@ -5,9 +5,10 @@ import AppKit
 /// with the real windows, and measures the memory before and after. Never touches the real Dock (a test copy cannot).
 enum StressTest {
     static func memory() -> Int {
-        var info = mach_task_basic_info(), count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count) } }
-        return result == KERN_SUCCESS ? Int(info.resident_size) / 1_048_576 : 0
+        // The number Activity Monitor shows: the resident size also counts pages macOS can take back.
+        var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint) / 1_048_576 : 0
     }
 
     /// `--find-test`: goes to every place of "Search the settings" in the real window, and looks whether something lights up.
@@ -268,6 +269,8 @@ enum StressTest {
             settings.change { $0.myDock.isOn = true; $0.myDock.entries = apps.dropLast(20).map(DockEntry.app) + (0..<20).map { .folder("Groep \($0)/x") } }
         }
         // The same steps three times: memory that keeps growing each round is a leak, one step up is a cache.
+        // `DOCKIKO_STRESS_ONLY=groups`: only the steps with that word, to find out which one uses the memory.
+        if let only = ProcessInfo.processInfo.environment["DOCKIKO_STRESS_ONLY"] { steps = steps.filter { $0.0.contains(only) } }
         let oneRound = steps
         steps = []
         let rounds = Int(ProcessInfo.processInfo.environment["DOCKIKO_STRESS_ROUNDS"] ?? "") ?? 3
