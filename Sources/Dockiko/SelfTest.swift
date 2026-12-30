@@ -34,6 +34,7 @@ enum SelfTest {
         customise()
         smallThings(folder)
         groupFolders(folder)
+        newcomer()
         placesAndRules(folder)
         undoing()
         testerIdeas()
@@ -1234,6 +1235,34 @@ enum SelfTest {
         let wish = IkoonikoLink.Wish.group(id, folder: "/private/secret")
         check("Ikooniko hears only the id of a group, never a path", wish.message.object == id.uuidString && wish.feature == "open-group"
               && wish.message.name.rawValue == "io.github.catelixs.ikooniko.open-group")
+    }
+
+    /// What someone new sees: one line at a time, each once, and words that find something.
+    private static func newcomer() {
+        var prefs = Preferences()
+        func next(login: Bool = false, download: Bool = false) -> FirstHints.Kind? { FirstHints.next(prefs, opensAtLogin: login, fromDownload: download) }
+        check("no hints before the welcome is over or without My Dock", next() == nil)
+        prefs.knowsBasics = true
+        check("no hints while My Dock is off", next() == nil)
+        prefs.myDock.isOn = true
+        check("first: two Docks", next() == .twoDocks)
+        prefs.myDock.hidesRealDock = true
+        check("not when My Dock already took the place, then the login", next() == .login && next(login: true) == nil && next(download: true) == nil)
+        (prefs.myDock.hidesRealDock, prefs.knowsTwoDocks, prefs.knowsLogin) = (false, true, true)
+        check("both once", next() == nil)
+        var back = Preferences()
+        back.myDock.isOn = true
+        Backups.restore(back, into: &prefs)
+        check("putting a backup back does not bring the hints back", prefs.knowsTwoDocks && prefs.knowsLogin)
+        let saved = (try? JSONEncoder().encode(prefs)).flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) }
+        check("the hints stay away after a restart", saved?.knowsTwoDocks == true && saved?.knowsLogin == true)
+
+        func first(_ word: String) -> String? { SettingsPlace.find(word).first?.id }
+        check("words of someone new find something", ["reset", "delete", "remove", "two docks", "uninstall", "twee docks", "verwijderen", "standaard", "default", "trash"].allSatisfy { first($0) != nil })
+        check("a folder is first of all one in My Dock", first("folder") == "edit" && first("map") == "edit" && first("reset") != nil)
+        check("a browser that calls itself work is Internet", AppKind.of(id: "x.browser", category: "public.app-category.productivity", opensWeb: true) == .internet
+              && AppKind.of(id: "x.editor", category: "public.app-category.productivity") == .work
+              && AppKind.of(id: "x.terminal", category: "public.app-category.developer-tools", opensWeb: true) == .tools)
     }
 
     private static func placesAndRules(_ folder: URL) {

@@ -104,11 +104,15 @@ enum AppKind: Int, CaseIterable, Comparable {
     static func of(_ path: String) -> AppKind {
         let info = Bundle(path: path)?.infoDictionary ?? [:]
         let id = info["CFBundleIdentifier"] as? String ?? ""
-        return of(id: id, category: info["LSApplicationCategoryType"] as? String ?? "")
+        let category = info["LSApplicationCategoryType"] as? String ?? ""
+        let schemes = (info["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        return of(id: id, category: category, opensWeb: schemes.contains("http") && schemes.contains("https"))
     }
 
-    static func of(id: String, category: String) -> AppKind {
+    /// `opensWeb`: it can be the browser of the Mac. Many browsers call themselves "productivity".
+    static func of(id: String, category: String, opensWeb: Bool = false) -> AppKind {
         if let kind = known[id] { return kind }
+        if opensWeb && !category.hasSuffix("developer-tools") && !category.hasSuffix("utilities") { return .internet }
         if id.hasPrefix("io.github.catelixs.") || id.hasPrefix("com.adobe.") && id.contains("Installer") { return .tools }
         if id.hasPrefix("com.adobe.") { return .creative }
         let c = category.lowercased().replacingOccurrences(of: "public.app-category.", with: "")

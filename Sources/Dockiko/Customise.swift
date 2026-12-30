@@ -194,12 +194,12 @@ struct LooksGrid: View {
         let looks = turnsOn ? DockLook.builtIn : DockLook.builtIn + settings.values.myLooks
         let isFull = settings.values.myLooks.count >= DockLook.maxOwn
         // Narrow enough for the nine of Dockiko next to each other, also in the smallest window.
-        TileGrid(width: 84) {
+        TileGrid(width: turnsOn ? 140 : 84) {
             ForEach(looks) { look in
-                ChoiceTile(id: "look \(look.id)", title: look.title, isOn: my.isOn && look.isUsed(by: my), height: 50, change: { look.apply(to: &$0) },
+                ChoiceTile(id: "look \(look.id)", title: look.title, isOn: (my.isOn || !turnsOn) && look.isUsed(by: my), height: turnsOn ? 64 : 50, change: { look.apply(to: &$0) },
                            pick: { look.use(turnOn: turnsOn) }) { _ in
                     // Drawn again only when the look itself changed, not at every step of a slider.
-                    LookPreview(look: look, height: 50).equatable()
+                    LookPreview(look: look, height: turnsOn ? 64 : 50).equatable()
                 }
                 .contextMenu {
                     if look.isOwn {
@@ -218,8 +218,8 @@ struct LooksGrid: View {
                 Menu {
                     Button(L("Save my looks in a file…")) { LooksFile.export() }.disabled(settings.values.myLooks.isEmpty)
                     Button(L("Import looks…")) { LooksFile.importLooks() }.disabled(isFull)
-                } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(L("More"))
+                } label: { Label(L("More"), systemImage: "ellipsis.circle").labelStyle(.titleAndIcon) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
         }
     }

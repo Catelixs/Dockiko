@@ -85,6 +85,13 @@ enum StressTest {
         let was = order()
         drag(1, to: 4, up: -300); print("dropped far away: \(order() == was ? "stays" : "MOVED: " + order())")
         state.undo(); state.undo(); print("undone twice: \(order())")
+        // The small mark under a slider puts it back to normal, and only the mark does.
+        state.show(.myDock, .icons)
+        settings.change { $0.myDock.iconSize = 90 }
+        _ = click(407, fromTop: 340); let beside = settings.values.myDock.iconSize
+        _ = click(407, fromTop: 326)
+        print("the mark under the slider: 90 → \(settings.values.myDock.iconSize), a click below it: \(beside)")
+        state.show(.myDock, .apps); wait(0.4)
         let theme = settings.values.myDock.theme
         settings.change { $0.myDock.theme = theme == .night ? .sun : .night }
         _ = click(60, fromTop: 87)

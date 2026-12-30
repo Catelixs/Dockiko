@@ -71,6 +71,9 @@ struct Preferences: Codable, Equatable {
     var uiAppearance = UIAppearance.system
     var showsMenuIcon = true
     var knowsBasics = false
+    /// Two things to know once My Dock is on: there are two Docks now, and it is only there while Dockiko is open.
+    var knowsTwoDocks = false
+    var knowsLogin = false
     var checksForUpdates = true
     var myDock = MyDockSettings()
     var search = SearchSettings()
@@ -101,6 +104,8 @@ struct Preferences: Codable, Equatable {
         uiAppearance = c.value(.uiAppearance, d.uiAppearance)
         showsMenuIcon = c.value(.showsMenuIcon, d.showsMenuIcon)
         knowsBasics = c.value(.knowsBasics, d.knowsBasics)
+        knowsTwoDocks = c.value(.knowsTwoDocks, d.knowsTwoDocks)
+        knowsLogin = c.value(.knowsLogin, d.knowsLogin)
         checksForUpdates = c.value(.checksForUpdates, d.checksForUpdates)
         myDock = c.value(.myDock, d.myDock)
         search = c.value(.search, d.search)
@@ -197,7 +202,8 @@ final class AppSettings: ObservableObject {
     }
 
     /// The welcome is seen: from now on the page My Dock shows its settings.
-    func endWelcome() { if !values.knowsBasics { changeQuietly { $0.knowsBasics = true } } }
+    /// Whoever turned My Dock on there also saw the choice about the Dock of macOS.
+    func endWelcome() { if !values.knowsBasics { changeQuietly { $0.knowsBasics = true; if $0.myDock.isOn { $0.knowsTwoDocks = true } } } }
 
     private var history = SettingsHistory()
     @Published private(set) var canUndo = false
@@ -321,9 +327,10 @@ enum Backups {
     /// The copy in the place of the settings of now. How the real Dock was before My Dock hid it is never taken
     /// from the copy: only the settings of now know that, so the real Dock always comes back as it really was.
     static func restore(_ old: Preferences, into prefs: inout Preferences) {
-        let (knows, before, oldBefore) = (prefs.knowsBasics, prefs.myDock.realHidingBefore, prefs.myDock.oldAutohideBefore)
+        let (knows, twoDocks, login) = (prefs.knowsBasics, prefs.knowsTwoDocks, prefs.knowsLogin)
+        let (before, oldBefore) = (prefs.myDock.realHidingBefore, prefs.myDock.oldAutohideBefore)
         prefs = old
-        prefs.knowsBasics = knows
+        (prefs.knowsBasics, prefs.knowsTwoDocks, prefs.knowsLogin) = (knows, twoDocks, login)
         (prefs.myDock.realHidingBefore, prefs.myDock.oldAutohideBefore) = (before, oldBefore)
     }
 

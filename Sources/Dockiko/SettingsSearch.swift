@@ -24,6 +24,7 @@ struct SettingsPlace: Identifiable, Equatable {
          SettingsPlace(id: "tint", tab: .myDock, section: .bar, title: L("Colour in the glass"), words: ["tint", "colour", "color", "kleur", "glass", "glas"], near: L("Theme")),
          SettingsPlace(id: "round", tab: .myDock, section: .bar, title: L("Round corners"), words: ["corner", "round", "hoek", "hoeken", "rond"]),
          SettingsPlace(id: "opacity", tab: .myDock, section: .bar, title: L("See-through"), words: ["transparent", "opacity", "doorzichtig", "doorschijnend"]),
+         SettingsPlace(id: "standard", tab: .myDock, section: .bar, title: L("Back to the standard"), words: ["reset", "default", "normal", "undo", "standaard", "normaal", "terugzetten", "herstel"]),
          SettingsPlace(id: "shadow", tab: .myDock, section: .bar, title: L("Shadow"), words: ["schaduw"]),
          SettingsPlace(id: "edge", tab: .myDock, section: .bar, title: L("Edge"), words: ["border", "line", "rand", "lijn"]),
          SettingsPlace(id: "edgecolour", tab: .myDock, section: .bar, title: L("Colour of the edge"), words: ["border", "colour", "color", "rand", "kleur"], near: L("Edge")),
@@ -37,17 +38,17 @@ struct SettingsPlace: Identifiable, Equatable {
          SettingsPlace(id: "movement", tab: .myDock, section: .movement, title: L("How it moves"), words: ["movement", "animation", "ease", "elastic", "spring", "easing", "beweging", "animatie", "elastisch", "veer", "bouncing"]),
          SettingsPlace(id: "duration", tab: .myDock, section: .movement, title: L("How long"), words: ["duration", "speed", "duur", "snelheid", "tijd"], near: L("How it moves")),
          SettingsPlace(id: "strength", tab: .myDock, section: .movement, title: L("How strong"), words: ["strength", "sterkte", "kracht"], near: L("How it moves")),
-         SettingsPlace(id: "edit", tab: .myDock, section: .apps, title: L("Edit My Dock"), words: ["apps", "folder", "add", "order", "import", "file", "label", "space", "group", "icon", "map", "toevoegen", "volgorde", "bestand", "groep", "icoon", "ruimte", "tidy", "sort", "clean", "trash", "finder", "favourite", "downloads", "opruimen", "ordenen", "sorteren", "prullenmand", "favoriete", "mappen"]),
+         SettingsPlace(id: "edit", tab: .myDock, section: .apps, title: L("Edit My Dock"), words: ["apps", "folder", "delete", "remove", "trash", "verwijderen", "weghalen", "prullenmand", "add", "order", "import", "file", "label", "space", "group", "icon", "map", "toevoegen", "volgorde", "bestand", "groep", "icoon", "ruimte", "tidy", "sort", "clean", "trash", "finder", "favourite", "downloads", "opruimen", "ordenen", "sorteren", "prullenmand", "favoriete", "mappen"]),
          SettingsPlace(id: "place", tab: .myDock, section: .place, title: L("Place on the screen"), words: ["place", "position", "left", "right", "bottom", "plek", "links", "rechts", "onder", "side", "kant"]),
          SettingsPlace(id: "screens", tab: .myDock, section: .place, title: L("On every screen"), words: ["screen", "monitor", "display", "scherm", "schermen", "elk scherm"], near: L("Place on the screen")),
          SettingsPlace(id: "hide", tab: .myDock, section: .place, title: L("Hide My Dock automatically"), words: ["hide", "autohide", "verbergen", "vanzelf"]),
-         SettingsPlace(id: "hidereal", tab: .myDock, section: .place, title: L("Hide the Dock of macOS"), words: ["hide", "real dock", "replace", "verbergen", "echte dock", "vervangen"]),
-         SettingsPlace(id: "running", tab: .myDock, section: .place, title: L("Also show open apps"), words: ["open apps", "running", "actieve"]),
+         SettingsPlace(id: "hidereal", tab: .myDock, section: .place, title: L("Hide the Dock of macOS"), words: ["hide", "real dock", "replace", "verbergen", "echte dock", "vervangen", "two docks", "twee docks", "double", "dubbel", "instead"]),
+         SettingsPlace(id: "running", tab: .myDock, section: .apps, title: L("Also show open apps"), words: ["open apps", "running", "actieve"]),
          SettingsPlace(id: "lock", tab: .myDock, section: .place, title: L("Lock My Dock"), words: ["lock", "vergrendel", "vast"]),
          SettingsPlace(id: "key", tab: .myDock, section: .place, title: L("Show and hide My Dock with"), words: ["shortcut", "hotkey", "key", "sneltoets", "toets"]),
          SettingsPlace(id: "profiles", tab: .myDock, section: nil, title: L("Profiles"), words: ["profile", "work", "games", "switch", "automatic", "time", "profiel", "werk", "wisselen", "vanzelf", "automatisch", "tijd"]),
          SettingsPlace(id: "choices", tab: .realDock, section: .size, title: L("Ready-made choices"), words: ["preset", "quick", "small", "big", "default", "snel", "klein", "groot", "standaard", "keuzes"]),
-         SettingsPlace(id: "old", tab: .realDock, section: nil, title: L("Back to my old Dock"), words: ["restore", "undo", "old", "terug", "oude", "herstel"]),
+         SettingsPlace(id: "old", tab: .realDock, section: nil, title: L("Back to my old Dock"), words: ["restore", "undo", "old", "terug", "oude", "herstel", "reset", "uninstall", "stop", "stoppen"]),
          SettingsPlace(id: "realsize", tab: .realDock, section: .size, title: L("Size of the icons"), words: ["size", "big", "small", "grootte", "groot", "klein"]),
          SettingsPlace(id: "realmouse", tab: .realDock, section: .size, title: L("Make icons bigger under the mouse"), words: ["magnification", "magnify", "mouse", "vergroting", "muis", "groter"]),
          SettingsPlace(id: "realbig", tab: .realDock, section: .size, title: L("How big"), words: ["magnification", "vergroting"], near: L("Make icons bigger under the mouse")),
@@ -85,6 +86,8 @@ struct SettingsPlace: Identifiable, Equatable {
             let title = place.title.lowercased()
             if title.hasPrefix(query) { return 0 }
             if title.contains(query) || place.tab.title.lowercased().hasPrefix(query) { return 1 }
+            // The very word someone typed counts as much as a title: "folder" is first of all a folder in My Dock.
+            if place.words.contains(String(query)) { return 1 }
             if place.words.contains(where: { $0.hasPrefix(query) }) { return 2 }
             if query.count >= 3, place.words.contains(where: { $0.contains(query) }) { return 3 }
             return nil
@@ -104,7 +107,7 @@ struct SettingsSearchField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-            TextField(L("Search"), text: $text)
+            TextField(L("Search a setting"), text: $text)
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .accessibilityLabel(L("Search the settings"))

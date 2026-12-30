@@ -40,7 +40,7 @@ struct MyDockStage: View {
         Stage(height: 128) {
             VStack(spacing: 2) {
                 StageDock(settings: settings, state: state, part: $part).padding(.top, 18)
-                StageLine(part: part)
+                StageLine(part: part, isOff: !settings.values.myDock.isOn)
             }
         } leading: {
             HStack(spacing: 6) {
@@ -54,7 +54,7 @@ struct MyDockStage: View {
         } side: {
             HStack(spacing: 14) {
                 ProfilesButton(settings: settings, state: state)
-                Toggle(L("My Dock"), isOn: settings.showsMyDock).toggleStyle(.switch)
+                Toggle(L("Show My Dock"), isOn: settings.showsMyDock).toggleStyle(.switch)
             }
         }
     }
@@ -94,11 +94,12 @@ enum StagePart: Equatable {
 /// One line under the Dock: what you see, or what a click does.
 private struct StageLine: View {
     let part: StagePart?
+    let isOff: Bool
     @ObservedObject private var trying = Trying.shared
 
     var body: some View {
         let text = trying.offer?.text ?? part?.text
-        Text(text ?? L("Click a part to change it, or drag an icon to another place"))
+        Text(text ?? (isOff ? L("My Dock is off: you only change this example") : L("Click a part to change it, or drag an icon to another place")))
             .font(.caption.weight(text == nil ? .regular : .medium)).lineLimit(1).minimumScaleFactor(0.8)
             .foregroundColor(text == nil ? .secondary : .primary)
             .frame(height: 16)

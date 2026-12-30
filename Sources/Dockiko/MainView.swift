@@ -134,9 +134,10 @@ struct ResetButton: View {
     var body: some View {
         HStack {
             Spacer()
-            Button(L("Put this part back"), action: action)
+            Button(L("Back to the standard"), action: action)
                 .help(L("Only the settings in this part change. Your apps, profiles and looks stay."))
-            .controlSize(.small)
+                .controlSize(.small)
+                .modifier(FoundMark(title: L("Back to the standard"), corner: 6))
         }
     }
 }
@@ -222,12 +223,16 @@ struct Hint: View {
     let text: String
     let button: String
     let action: () -> Void
+    /// A second way, such as "Not now".
+    var other: String?
+    var otherAction: () -> Void = {}
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: "info.circle.fill").foregroundColor(.orange)
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button(button, action: action)
+            if let other { Button(other, action: otherAction).fixedSize() }
+            Button(button, action: action).fixedSize()
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.orange.opacity(0.13)))
@@ -371,6 +376,8 @@ struct SliderRow: View {
     /// What the number shows for 1: 100 for a percentage.
     var factor = 1.0
     var decimals = 0
+    /// How it is in the beginning: a small mark under the slider, that puts it back there.
+    var normal: Double?
 
     private var number: Binding<Double> {
         let step = pow(10, Double(decimals))
@@ -390,6 +397,8 @@ struct SliderRow: View {
             }
             .frame(width: 220, alignment: .leading)
             Slider(value: number, in: shown).accessibilityLabel(title)
+                .overlay { if let normal { NormalMark(title: title, text: NumberText.show(normal * factor, decimals: decimals) + (unit.isEmpty ? "" : " " + unit),
+                                                      place: (normal - range.lowerBound) / (range.upperBound - range.lowerBound), isThere: abs(value - normal) * factor < 0.005) { value = normal } } }
             HStack(spacing: 4) {
                 NumberField(title: title, value: number, range: shown, decimals: decimals)
                 Text(unit).font(.callout).foregroundColor(.secondary).frame(width: 20, alignment: .leading)
@@ -422,8 +431,22 @@ struct Welcome: View {
                     .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        Card(title: L("Welcome! A few quick choices"), subtitle: L("You can change all of them later.")) {
-            PickerRow(title: L("Language"), selection: settings.binding(\.language)) { LanguageOptions() }
+        // The nice part first: one click, and there is a result.
+        Card(title: L("Pick a look for your Dock"), subtitle: L("One click, and it is on your screen. You can change everything later.")) {
+            LooksGrid(settings: settings, turnsOn: true)
+            if settings.values.myDock.isOn {
+                Divider()
+                SwitchRow(L("Show My Dock"), settings.showsMyDock)
+                ControlRow(title: L("The Dock of macOS"), help: L("The Dock of macOS hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Windows you make small go into their app in My Dock. Turn this off, or quit Dockiko, and it comes back as it was.")) {
+                    Picker(L("The Dock of macOS"), selection: settings.binding(\.myDock.hidesRealDock)) {
+                        Text(L("Keep both")).tag(false)
+                        Text(L("My Dock in its place")).tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+            }
+        }
+        Card(title: L("Also handy")) {
             SwitchRow(L("Open the search bar with a shortcut"), help: L("With %@ from anywhere. In text, that shortcut then no longer types a space that does not break.", settings.values.search.hotKey.title),
                       settings.binding(\.search.isOn))
             if settings.values.search.isOn {
@@ -431,9 +454,39 @@ struct Welcome: View {
                     ForEach(HotKeyChoice.allCases.filter { $0 != .commandSpace }) { Text($0.title).tag($0) }
                 }
             }
-            SwitchRow(L("Show My Dock"), help: L("A Dock of Dockiko itself at the bottom of the screen, with your apps. You can try it now and change it on the page My Dock."), settings.showsMyDock)
-            Text(L("Or pick a look, and My Dock comes on with it:")).font(.callout)
-            LooksGrid(settings: settings, turnsOn: true)
+            PickerRow(title: L("Language"), selection: settings.binding(\.language)) { LanguageOptions() }
+        }
+    }
+}
+
+/// After the welcome, one line at a time, and each only once: what someone new does not know yet about My Dock.
+struct FirstHints: View {
+    enum Kind { case twoDocks, login }
+
+    @ObservedObject var settings: AppSettings
+    @Local private var opensAtLogin = LoginItem.isOn
+
+    static func next(_ prefs: Preferences, opensAtLogin: Bool, fromDownload: Bool) -> Kind? {
+        guard prefs.knowsBasics, prefs.myDock.isOn else { return nil }
+        if !prefs.knowsTwoDocks && !prefs.myDock.hidesRealDock { return .twoDocks }
+        // Opened from the disk image it cannot open at login; another message tells that already.
+        return prefs.knowsLogin || opensAtLogin || fromDownload ? nil : .login
+    }
+
+    var body: some View {
+        switch Self.next(settings.values, opensAtLogin: opensAtLogin, fromDownload: AppInfo.isRunningFromDownload) {
+        case .twoDocks:
+            Hint(text: L("You have two Docks now: My Dock and the one of macOS."), button: L("My Dock in its place"), action: {
+                settings.changeQuietly { $0.knowsTwoDocks = true }
+                settings.change { $0.myDock.hidesRealDock = true }
+            }, other: L("Keep both")) { settings.changeQuietly { $0.knowsTwoDocks = true } }
+        case .login:
+            Hint(text: L("My Dock is only there while Dockiko is open. Open Dockiko when you log in, so it is there again tomorrow?"), button: L("Open at login"), action: {
+                if let problem = LoginItem.set(true) { ViewState.shared.message = problem; return }
+                opensAtLogin = LoginItem.isOn
+                settings.changeQuietly { $0.knowsLogin = true }
+            }, other: L("Not now")) { settings.changeQuietly { $0.knowsLogin = true } }
+        case nil: EmptyView()
         }
     }
 }
@@ -459,6 +512,31 @@ struct LanguageOptions: View {
         Text(L("Like the Mac")).tag("system")
         Text("English").tag("en")
         Text("Nederlands").tag("nl")
+    }
+}
+
+/// The mark under a slider at its normal place.
+private struct NormalMark: View {
+    let title: String
+    let text: String
+    /// 0 is the left end of the slider, 1 the right end.
+    let place: Double
+    let isThere: Bool
+    let action: () -> Void
+
+    var body: some View {
+        GeometryReader { room in
+            // The middle of the knob never reaches the ends of the slider.
+            let knob = 10.0, x = knob + min(max(place, 0), 1) * max(room.size.width - 2 * knob, 0)
+            Button(action: action) {
+                Capsule().fill(Color.primary.opacity(isThere ? 0.25 : 0.55)).frame(width: 2.5, height: 6)
+                    .frame(width: 18, height: 11).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L("Normal: %@. Click to go back to it.", text))
+            .accessibilityLabel(L("%@: back to normal, %@", title, text))
+            .position(x: x, y: room.size.height / 2 + 14)
+        }
     }
 }
 
@@ -501,13 +579,23 @@ struct RealDockStage: View {
     var body: some View {
         Stage {
             DockPreview(values: dock.draft).frame(width: 200)
+                .overlay {
+                    // Without a word the pale Dock looks broken.
+                    if dock.draft.autohide { Text(L("Hides by itself")).font(.caption.weight(.medium)).foregroundColor(.white).padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(.black.opacity(0.35))) }
+                }
         } leading: {
             EmptyView()
         } side: {
-            Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { AppDelegate.restoreOldDock() } }
-                .disabled(dock.backupDate == nil || dock.isBusy)
-                .help(dock.backupDate == nil ? L("Dockiko keeps a copy of your Dock before its first change.") : "")
-                .modifier(FoundMark(title: L("Back to my old Dock"), corner: 6))
+            VStack(alignment: .trailing, spacing: 4) {
+                Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { AppDelegate.restoreOldDock() } }
+                    .disabled(dock.backupDate == nil || dock.isBusy)
+                    .help(dock.backupDate == nil ? L("Dockiko keeps a copy of your Dock before its first change.") : "")
+                    .modifier(FoundMark(title: L("Back to my old Dock"), corner: 6))
+                if dock.backupDate == nil {
+                    Text(L("Dockiko has not changed this Dock yet.")).font(.caption).foregroundColor(.secondary)
+                        .multilineTextAlignment(.trailing).frame(maxWidth: 170, alignment: .trailing)
+                }
+            }
         }
     }
 }
@@ -557,7 +645,7 @@ struct RealDockPage: View {
         }
         .disabled(dock.isBusy)
         Card {
-            SliderRow(title: L("Size of the icons"), symbol: "arrow.up.left.and.arrow.down.right", value: $dock.draft.size, range: RealDockValues.sizes, unit: "pt")
+            SliderRow(title: L("Size of the icons"), symbol: "arrow.up.left.and.arrow.down.right", value: $dock.draft.size, range: RealDockValues.sizes, unit: "pt", normal: RealDockValues().size)
             SwitchRow(L("Make icons bigger under the mouse"), symbol: "cursorarrow.rays", help: L("Called magnification. The icon under your mouse grows."), $dock.draft.magnifies)
             if dock.draft.magnifies {
                 SliderRow(title: L("How big"), symbol: "plus.magnifyingglass", value: $dock.draft.magnifiedSize, range: RealDockValues.sizes, unit: "pt")
@@ -570,8 +658,8 @@ struct RealDockPage: View {
         Card {
             SwitchRow(L("Hide the Dock by itself"), help: L("The Dock goes away, and comes back when you move the mouse to the edge."), $dock.draft.autohide)
             if dock.draft.autohide {
-                SliderRow(title: L("Wait before it comes up"), symbol: "hourglass", value: $dock.draft.hideDelay, range: 0...2, unit: "s", decimals: 1)
-                SliderRow(title: L("Speed of sliding in and out"), symbol: "timer", help: L("How long the sliding takes: 1 is normal, 0 is at once, 2 is twice as slow."), value: $dock.draft.hideDuration, range: 0...2, unit: "×", decimals: 1)
+                SliderRow(title: L("Wait before it comes up"), symbol: "hourglass", value: $dock.draft.hideDelay, range: 0...2, unit: "s", decimals: 1, normal: RealDockValues().hideDelay)
+                SliderRow(title: L("Speed of sliding in and out"), symbol: "timer", help: L("How long the sliding takes: 1 is normal, 0 is at once, 2 is twice as slow."), value: $dock.draft.hideDuration, range: 0...2, unit: "×", decimals: 1, normal: RealDockValues().hideDuration)
                 HStack {
                     Button(L("Quick and snappy")) { (dock.draft.hideDelay, dock.draft.hideDuration) = (0, 0.3) }
                     Button(L("Like macOS")) { (dock.draft.hideDelay, dock.draft.hideDuration) = (0.5, 1) }
@@ -748,10 +836,9 @@ struct MyDockApps: View {
                 Button(L("Import a Dock…")) { MyDock.shared.importDock() }
                 Divider()
                 Button(L("Start again…")) { if Self.confirmStartAgain() { MyDock.shared.startAgain() } }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Label(L("More"), systemImage: "ellipsis.circle").labelStyle(.titleAndIcon) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help(L("A Dock file holds your apps, folders and look, to keep or to share. It holds nothing else of your Mac."))
-                .accessibilityLabel(L("More"))
         }
         OpenNowRow(entries: my.entries)
         List {
@@ -760,6 +847,7 @@ struct MyDockApps: View {
         }
         .listStyle(.inset(alternatesRowBackgrounds: false))
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
         Text(L("Drag to change the order, also of Finder and the Trash. You can also drop apps on My Dock itself.")).font(.caption).foregroundColor(.secondary)
     }
 

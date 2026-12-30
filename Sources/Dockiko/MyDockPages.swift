@@ -8,6 +8,7 @@ struct StylePage: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
+        FirstHints(settings: settings)
         Card(title: L("Ready-made looks")) { LooksGrid(settings: settings) }
         Text(L("Tip: right-click My Dock itself to change the look, the profile or the size without this window."))
             .font(.caption).foregroundColor(.secondary)
@@ -44,7 +45,7 @@ struct BarPage: View {
 
     var body: some View {
         let my = settings.values.myDock
-        Card(title: L("Theme"), subtitle: L("The search bar gets the same theme.")) {
+        Card(title: L("Theme"), subtitle: L("Only the colours, also of the search bar; shape and movement stay. Find match makes them from your wallpaper.")) {
             TileGrid {
                 ForEach(DockTheme.allCases.filter { $0 != .match || my.match != nil }) { theme in
                     ChoiceTile(id: "theme \(theme.rawValue)", title: theme.title, isOn: my.theme == theme, change: { $0.theme = theme },
@@ -86,19 +87,25 @@ struct BarPage: View {
                 }
                 if my.glass != .blur {
                     ControlRow(title: L("Colour in the glass")) {
-                        if my.glassTint != nil { Button(L("No colour")) { settings.change { $0.myDock.glassTint = nil } } }
-                        ColorPicker(L("Colour in the glass"), selection: colour(\.myDock.glassTint), supportsOpacity: false).labelsHidden()
+                        // Without a colour the well would show white, as if that was chosen.
+                        if my.glassTint != nil {
+                            Button(L("No colour")) { settings.change { $0.myDock.glassTint = nil } }
+                            ColorPicker(L("Colour in the glass"), selection: colour(\.myDock.glassTint), supportsOpacity: false).labelsHidden()
+                        } else {
+                            Text(L("None")).foregroundColor(.secondary)
+                            Button(L("Add a colour")) { settings.change { $0.myDock.glassTint = 0xFF9A3D } }
+                        }
                     }
                 }
             }
         }
         Card {
-            SliderRow(title: L("Round corners"), symbol: "app", value: settings.binding(\.myDock.roundness), range: MyDockSettings.roundnesses, unit: "%", factor: 100)
+            SliderRow(title: L("Round corners"), symbol: "app", value: settings.binding(\.myDock.roundness), range: MyDockSettings.roundnesses, unit: "%", factor: 100, normal: DockLook.mac.roundness)
             SliderRow(title: L("See-through"), symbol: "circle.lefthalf.filled",
                       value: Binding(get: { 1 - my.opacity }, set: { new in settings.change(\Preferences.myDock.opacity) { $0.myDock.opacity = 1 - new } }),
-                      range: (1 - MyDockSettings.opacities.upperBound)...(1 - MyDockSettings.opacities.lowerBound), unit: "%", factor: 100)
-            SliderRow(title: L("Shadow"), symbol: "square.on.square", value: settings.binding(\.myDock.shadow), range: MyDockSettings.shadows, unit: "%", factor: 100)
-            SliderRow(title: L("Edge"), symbol: "square.dashed", value: settings.binding(\.myDock.border), range: MyDockSettings.borders, unit: "pt", decimals: 1)
+                      range: (1 - MyDockSettings.opacities.upperBound)...(1 - MyDockSettings.opacities.lowerBound), unit: "%", factor: 100, normal: 1 - DockLook.mac.opacity)
+            SliderRow(title: L("Shadow"), symbol: "square.on.square", value: settings.binding(\.myDock.shadow), range: MyDockSettings.shadows, unit: "%", factor: 100, normal: DockLook.mac.shadow)
+            SliderRow(title: L("Edge"), symbol: "square.dashed", value: settings.binding(\.myDock.border), range: MyDockSettings.borders, unit: "pt", decimals: 1, normal: DockLook.mac.border)
             if my.border > 0 {
                 ControlRow(title: L("Colour of the edge"), symbol: "paintpalette") {
                     if my.borderColour != nil { Button(L("Like the theme")) { settings.change { $0.myDock.borderColour = nil } } }
@@ -135,8 +142,8 @@ struct IconsPage: View {
     var body: some View {
         let my = settings.values.myDock, path = PictureApps.paths(my).first ?? ""
         Card {
-            SliderRow(title: L("Size of the icons"), symbol: "arrow.up.left.and.arrow.down.right", value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, unit: "pt")
-            SliderRow(title: L("Room between the icons"), symbol: "arrow.left.and.right", value: settings.binding(\.myDock.spacing), range: MyDockSettings.spacings, unit: "%", factor: 100)
+            SliderRow(title: L("Size of the icons"), symbol: "arrow.up.left.and.arrow.down.right", value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, unit: "pt", normal: MyDockSettings().iconSize)
+            SliderRow(title: L("Room between the icons"), symbol: "arrow.left.and.right", value: settings.binding(\.myDock.spacing), range: MyDockSettings.spacings, unit: "%", factor: 100, normal: DockLook.mac.spacing)
             SwitchRow(L("Names under the icons"), symbol: "textformat", settings.binding(\.myDock.showsNames))
         }
         Card(title: L("Under open apps")) {
@@ -214,9 +221,9 @@ struct MovementPage: View {
                         }
                     }
                 }
-                SliderRow(title: L("How long"), symbol: "timer", value: settings.binding(\.myDock.movement.duration), range: Movement.durations, unit: "s", decimals: 2)
+                SliderRow(title: L("How long"), symbol: "timer", value: settings.binding(\.myDock.movement.duration), range: Movement.durations, unit: "s", decimals: 2, normal: Movement().duration)
                 if my.movement.curve == .ease {
-                    SliderRow(title: L("How strong"), symbol: "dial.medium", value: settings.binding(\.myDock.movement.strength), range: Movement.strengths, decimals: 1)
+                    SliderRow(title: L("How strong"), symbol: "dial.medium", value: settings.binding(\.myDock.movement.strength), range: Movement.strengths, decimals: 1, normal: Movement().strength)
                 }
             }
         }
@@ -273,7 +280,6 @@ struct PlacePage: View {
                       Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
             SwitchRow(L("Hide the Dock of macOS"), help: L("The Dock of macOS hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Windows you make small go into their app in My Dock. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
             SameEdgeHint(settings: settings)
-            SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
             SwitchRow(L("Lock My Dock"), help: L("Nothing is added, removed or moved by accident on My Dock itself: dropping apps and Remove are off there. Here you can still change everything."),
                       settings.binding(\.dockLocked))
             PickerRow(title: L("Show and hide My Dock with"), selection: settings.binding(\.myDockKey)) {
@@ -286,7 +292,7 @@ struct PlacePage: View {
         ResetButton {
             settings.change { prefs in
                 let d = MyDockSettings()
-                (prefs.myDock.edge, prefs.myDock.showsRunning, prefs.myDock.autoHides) = (d.edge, d.showsRunning, d.autoHides)
+                (prefs.myDock.edge, prefs.myDock.autoHides) = (d.edge, d.autoHides)
                 (prefs.myDock.everyScreen, prefs.myDock.screen) = (d.everyScreen, d.screen)
                 (prefs.myDockKey, prefs.dockLocked) = (.off, false)
             }
