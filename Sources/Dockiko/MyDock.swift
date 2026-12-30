@@ -1297,8 +1297,10 @@ struct TileView: View {
             .overlay(alignment: edge == .bottom ? .bottom : edge == .left ? .leading : .trailing) {
                 if tile.isRunning {
                     // With names under the icons, the mark sits in the room between icon and name.
-                    let away = names == nil ? size * 0.13 : 5
+                    // Its middle is placed, not its edge: every mark, big or small, sits in the middle of the room it has.
+                    let away = names == nil ? size * 0.035 : 4
                     RunningMark(style: dots, size: size, edge: edge, dark: dark, accent: accent)
+                        .fixedSize().frame(width: 0, height: 0)
                         .offset(x: edge == .left ? -away : edge == .right ? away : 0, y: edge == .bottom || names != nil ? away : 0)
                 }
             }

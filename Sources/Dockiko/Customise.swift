@@ -407,21 +407,22 @@ struct RunningMark: View {
     var body: some View {
         let along = edge == .bottom
         let plain = dark ? Color.white : Color.black.opacity(0.75)
-        let small = min(max(size * 0.22, 9), 14)
+        let small = min(max(size * 0.2, 8), 14)
         // On a light bar a soft dark edge keeps a coloured mark visible; on a dark bar a light one.
         let edgeShade = dark ? Color.white.opacity(0.35) : Color.black.opacity(0.35)
         switch style {
         case .glow:
-            ZStack {
-                Capsule().fill(accent).frame(width: along ? size * 0.42 : 5, height: along ? 5 : size * 0.42).blur(radius: 3).opacity(0.9)
-                Circle().fill(Color.white).frame(width: 4, height: 4).shadow(color: accent, radius: 3)
-            }
+            // A small light: one crisp shape with a soft shine in the colour of the theme around it.
+            Capsule().fill(Color.white)
+                .frame(width: along ? max(size * 0.16, 8) : 4, height: along ? 4 : max(size * 0.16, 8))
+                .shadow(color: accent, radius: 2).shadow(color: accent.opacity(0.8), radius: 4)
         case .spark:
-            Image(systemName: "sparkle").font(.system(size: small, weight: .bold)).foregroundColor(.white)
-                .shadow(color: accent, radius: 2.5).shadow(color: edgeShade, radius: 0.8)
+            // A symbol brings its own baseline; in a box of its own it is centred like the other marks.
+            Color.clear.frame(width: small, height: small).overlay(Image(systemName: "sparkle").font(.system(size: small, weight: .bold)).foregroundColor(.white)
+                .shadow(color: accent, radius: 2.5).shadow(color: edgeShade, radius: 0.8))
         case .heart:
-            Image(systemName: "heart.fill").font(.system(size: small * 0.85, weight: .bold)).foregroundColor(Color(hex: 0xFF3B6B))
-                .shadow(color: .white.opacity(0.9), radius: 1).shadow(color: edgeShade, radius: 0.8)
+            Color.clear.frame(width: small, height: small).overlay(Image(systemName: "heart.fill").font(.system(size: small * 0.85, weight: .bold)).foregroundColor(Color(hex: 0xFF3B6B))
+                .shadow(color: .white.opacity(0.9), radius: 1).shadow(color: edgeShade, radius: 0.8))
         case .rainbow:
             Capsule().fill(LinearGradient(colors: [Color(hex: 0xFF5F6D), Color(hex: 0xFFB33D), Color(hex: 0xFFE14D), Color(hex: 0x5EE08A),
                                                    Color(hex: 0x4DB8FF), Color(hex: 0xA77BFF)],
