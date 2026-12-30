@@ -704,6 +704,13 @@ enum SelfTest {
         AppSettings.shared.change { $0 = keptPrefs }
         settle()
 
+        // A Dock file from someone else brings no folders of the Mac and no made-up app names.
+        var made = DockFile(MyDockSettings())
+        made.entries = [.place(home.path), DockEntry(name: "Safari", path: "/System/Applications/Calculator.app")]
+        let outside = made.fromOutside
+        check("a Dock file from outside brings no folder of the Mac", !outside.entries.contains { $0.place != nil })
+        check("a Dock file from outside cannot rename an app", outside.entries.first?.name == Apps.name(of: "/System/Applications/Calculator.app"))
+
         // Ikooniko: only an app of its own, and only when Ikooniko says it can.
         check("Ikooniko is never asked about apps of macOS itself", !IkoonikoLink.canChange("/System/Applications/Calculator.app"))
         check("Ikooniko's features are read from its answer", IkoonikoLink.features(in: ["features": "status,style, open-app"]).contains("open-app")

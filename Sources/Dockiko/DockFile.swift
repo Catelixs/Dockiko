@@ -124,6 +124,18 @@ struct DockFile: Codable, Equatable {
         my.isFilled = true
     }
 
+    /// A Dock file from someone else: never a folder of the Mac (saving leaves them out, so only a made-up file has one,
+    /// and a click in its menu would open what is inside), and apps get their own name, never one the file gives them.
+    var fromOutside: DockFile {
+        var file = self
+        file.entries = entries.filter { $0.place == nil }.map { entry in
+            var entry = entry
+            if let path = entry.path { entry.name = Apps.name(of: path) }
+            return entry
+        }
+        return file
+    }
+
     /// Apps in the file that are not on this Mac.
     var missing: Int {
         let all = entries.compactMap(\.path) + entries.flatMap(\.apps)
@@ -161,7 +173,7 @@ extension MyDock {
         do {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size <= DockFile.maxBytes else { throw DockFile.Problem.tooBig }
-            file = try DockFile.read(try Data(contentsOf: url))
+            file = try DockFile.read(try Data(contentsOf: url)).fromOutside
         } catch {
             ViewState.shared.message = L("This file is not a Dock of Dockiko.")
             return
