@@ -33,6 +33,7 @@ struct MainView: View {
             .onChange(of: state.scrollTo) { target in if let target { reader.scrollTo(target, anchor: .top) } }
             }
             if state.tab == .realDock { ApplyBar(dock: RealDock.shared) }
+            if state.tab == .home && !settings.values.knowsBasics { WelcomeBar(settings: settings) }
         }
         .overlay(alignment: .topTrailing) { SettingsSearchResults(state: state, text: $searchText) }
         // "Tidy up my Dock": from the My Dock page, the right-click menu of My Dock and the search bar.
@@ -263,8 +264,23 @@ struct Welcome: View {
                       Binding(get: { settings.values.myDock.isOn }, set: { on in if on { MyDock.shared.turnOn() } else { settings.change { $0.myDock.isOn = false } } }))
             Text(L("Or pick a look, and My Dock comes on with it:")).font(.callout)
             LooksCard(settings: settings, turnsOn: true)
+        }
+    }
+}
+
+/// Stays at the bottom of the window during the welcome, so "Done" is always in sight.
+struct WelcomeBar: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(L("Ready? You can change all of this later.")).font(.callout)
+            Spacer()
             Button(L("Done")) { settings.change { $0.knowsBasics = true } }.keyboardShortcut(.defaultAction)
         }
+        .padding(.horizontal, 24).padding(.vertical, 12)
+        .background(.regularMaterial)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 
@@ -346,6 +362,29 @@ struct RealDockPage: View {
                  button: L("Show the real Dock again")) { settings.change { $0.myDock.hidesRealDock = false } }
         }
 
+        Anchor(id: "choices")
+        Card(title: L("Ready-made choices"), subtitle: L("One click, and the Dock changes at once. Its place on the screen and your apps stay.")) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(DockChoice.allCases) { choice in
+                    let values = choice.values(from: dock.current)
+                    let on = values.changes(from: dock.current).isEmpty
+                    Button { dock.use(choice) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            DockPreview(values: values).frame(height: 92)
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.accent : .clear, lineWidth: 3))
+                            Text(choice.title).font(.callout.weight(.semibold))
+                            Text(choice.text).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            if dock.canUndoChoice { Button(L("Put back")) { dock.undoChoice() } }
+        }
+        .disabled(dock.isBusy || dock.myDockHides)
         Anchor(id: "size")
         Card(title: L("Size and place")) {
             SliderRow(title: L("Size of the icons"), value: $dock.draft.size, range: RealDockValues.sizes, low: L("Small"), high: L("Big"), shown: "\(Int(dock.draft.size))")
@@ -451,40 +490,60 @@ struct DockEditorPreview: View {
     var entries: [DockEntry]?
 
     var body: some View {
+        if entries == nil {
+            bar(34)
+        } else {
+            // The result of "Tidy up" gets smaller until all of it fits, so nothing falls off without a sign.
+            ViewThatFits(in: .horizontal) {
+                ForEach([34.0, 28, 22, 17, 13], id: \.self) { row($0) }
+                VStack(spacing: 2) {
+                    bar(17)
+                    Text(L("Scroll sideways to see the rest.")).font(.caption).foregroundColor(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 62)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func bar(_ side: Double) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) { row(side) }
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+    }
+
+    private func row(_ side: Double) -> some View {
+        let scale = side / 34
         let my = settings.values.myDock
         let dark = DockBackground.isDark(my.theme)
         let shown = entries ?? my.entries
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(shown) { entry in
-                    Group {
-                        if entry.isTrash {
-                            TrashIcon()
-                        } else if let place = entry.place {
-                            AppIcon(path: place).opacity(Places.isFolder(place) ? 1 : 0.35)
-                        } else if let space = entry.space {
-                            if space == .label { Text(entry.name).font(.caption.weight(.semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7)) }
-                            else if space == .line { Rectangle().fill((dark ? Color.white : Color.black).opacity(0.3)).frame(width: 2, height: 24) }
-                            else { Color.clear }
-                        } else if let path = entry.path {
-                            AppIcon(path: path).opacity(Apps.exists(path) ? 1 : 0.35)
-                        } else {
-                            FolderIcon(entry: entry, side: 34, dark: dark)
-                        }
+        return HStack(spacing: 8 * scale) {
+            ForEach(shown) { entry in
+                Group {
+                    if entry.isTrash {
+                        TrashIcon()
+                    } else if let place = entry.place {
+                        AppIcon(path: place).opacity(Places.isFolder(place) ? 1 : 0.35)
+                    } else if let space = entry.space {
+                        if space == .label { Text(entry.name).font(.system(size: max(10 * scale, 7), weight: .semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7)) }
+                        else if space == .line { Rectangle().fill((dark ? Color.white : Color.black).opacity(0.3)).frame(width: max(2 * scale, 1), height: 24 * scale) }
+                        else { Color.clear }
+                    } else if let path = entry.path {
+                        AppIcon(path: path).opacity(Apps.exists(path) ? 1 : 0.35)
+                    } else {
+                        FolderIcon(entry: entry, side: side, dark: dark)
                     }
-                    .frame(width: entry.space == nil ? 34 : entry.space == .line ? 4 : entry.space == .label ? nil : 17, height: 34)
-                    .help(entry.title)
                 }
-                if shown.isEmpty {
-                    Text(entries == nil ? L("Empty: add apps below.") : L("Empty: tick something to keep.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
-                }
+                .frame(width: entry.space == nil ? side : entry.space == .line ? 4 * scale : entry.space == .label ? nil : side / 2, height: side)
+                .help(entry.title)
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(MyDockBackground(my: my, corner: min(14 * my.roundness, 26)))
-            .padding(.vertical, 4)
+            if shown.isEmpty {
+                Text(entries == nil ? L("Empty: add apps below.") : L("Empty: tick something to keep.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
+        .padding(.horizontal, 12 * scale).padding(.vertical, 9 * scale)
+        .background(MyDockBackground(my: my, corner: min(14 * my.roundness, 26) * scale))
+        .padding(.vertical, 4)
     }
 }
 

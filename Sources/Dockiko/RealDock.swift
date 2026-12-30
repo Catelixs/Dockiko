@@ -122,6 +122,46 @@ struct RealDockValues: Equatable {
     }
 }
 
+/// Ready-made choices for the real Dock. The place on the screen, your apps and the spaces between them stay as they are.
+enum DockChoice: String, CaseIterable, Identifiable {
+    case smallAndQuick, outOfTheWay, bigAndClear, likeMacOS
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .smallAndQuick: return L("Small and quick")
+        case .outOfTheWay: return L("Out of the way")
+        case .bigAndClear: return L("Big and clear")
+        case .likeMacOS: return L("Like macOS")
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .smallAndQuick: return L("Small icons, no animations when apps open.")
+        case .outOfTheWay: return L("Hides by itself and is back at once.")
+        case .bigAndClear: return L("Big icons that are easy to see and click.")
+        case .likeMacOS: return L("How macOS sets the Dock itself.")
+        }
+    }
+
+    func values(from now: RealDockValues) -> RealDockValues {
+        var new = now
+        switch self {
+        case .smallAndQuick:
+            (new.size, new.magnifies, new.autohide, new.minimizeEffect, new.showsRecents, new.bouncesOnOpen) = (36, false, false, .scale, false, false)
+        case .outOfTheWay:
+            (new.autohide, new.hideDelay, new.hideDuration) = (true, 0, 0.3)
+        case .bigAndClear:
+            (new.size, new.magnifies, new.autohide, new.bouncesOnOpen) = (80, false, false, true)
+        case .likeMacOS:
+            new = RealDockValues()
+            new.edge = now.edge
+        }
+        return new
+    }
+}
+
 /// Reads and writes the preferences of one domain: the Dock, or a test domain in the self-test.
 struct PreferenceDomain {
     let name: String
@@ -234,6 +274,30 @@ final class RealDock: ObservableObject {
         guard keepOriginal() else { return }
         for (key, value) in changes { domain.write(key, value) }
         finish()
+    }
+
+    /// The values before a ready-made choice, and what that choice made of them.
+    private var beforeChoice: (old: RealDockValues, new: RealDockValues)?
+
+    /// A ready-made choice, at once: one click, no Apply.
+    func use(_ choice: DockChoice) {
+        guard !isBusy, !myDockHides else { return }
+        let old = current, new = choice.values(from: current)
+        draft = new
+        guard !new.changes(from: old).isEmpty else { draft = current; return }
+        guard keepOriginal() else { draft = current; return }
+        beforeChoice = (old, new)
+        apply()
+    }
+
+    /// Only while the Dock is still as the choice made it, so nothing you changed afterwards is lost.
+    var canUndoChoice: Bool { !myDockHides && beforeChoice.map { $0.new.changes(from: current).isEmpty } ?? false }
+
+    func undoChoice() {
+        guard !isBusy, canUndoChoice, let old = beforeChoice?.old else { return }
+        beforeChoice = nil
+        draft = old
+        apply()
     }
 
     /// How the real Dock hides right now, read again from macOS.

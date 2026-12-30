@@ -13,7 +13,8 @@ struct SettingsPlace: Identifiable, Equatable {
     let words: [String]
 
     static var all: [SettingsPlace] {
-        [SettingsPlace(id: "size", tab: .realDock, anchor: "size", title: L("Size and place"), words: ["size", "magnification", "magnify", "position", "left", "right", "bottom", "grootte", "vergroting", "plek", "links", "rechts", "onder"]),
+        [SettingsPlace(id: "choices", tab: .realDock, anchor: "choices", title: L("Ready-made choices"), words: ["preset", "quick", "small", "big", "default", "snel", "klein", "groot", "standaard", "keuzes"]),
+         SettingsPlace(id: "size", tab: .realDock, anchor: "size", title: L("Size and place"), words: ["size", "magnification", "magnify", "position", "left", "right", "bottom", "grootte", "vergroting", "plek", "links", "rechts", "onder"]),
          SettingsPlace(id: "hiding", tab: .realDock, anchor: "hiding", title: L("Hiding"), words: ["hide", "autohide", "delay", "speed", "verbergen", "wachten", "snelheid"]),
          SettingsPlace(id: "windows", tab: .realDock, anchor: "windows", title: L("Apps and windows"), words: ["minimise", "minimize", "effect", "recent", "bounce", "klein maken", "recente", "stuiteren", "genie"]),
          SettingsPlace(id: "spaces", tab: .realDock, anchor: "spaces", title: L("Empty spaces"), words: ["spacer", "space", "gap", "lege ruimte", "ruimte", "tussenruimte"]),

@@ -338,6 +338,25 @@ enum SelfTest {
         dock.removeSpacers()
         check("all spaces can be removed", dock.spacers == 0 && domain.appsInDock.count == 1)
 
+        let choiceStart = dock.current, choiceRestarts = restarts
+        dock.use(.outOfTheWay)
+        domain.sync()
+        check("a ready-made choice changes the Dock with one restart, and keeps its place", (domain.read("autohide") as? Bool) == true
+              && (domain.read("autohide-delay") as? Double) == 0 && dock.current.edge == choiceStart.edge && restarts == choiceRestarts + 1)
+        dock.use(.outOfTheWay)
+        check("the same choice again restarts nothing", restarts == choiceRestarts + 1 && !dock.hasChanges)
+        dock.undoChoice()
+        check("a ready-made choice can be put back", dock.current.changes(from: choiceStart).isEmpty && !dock.canUndoChoice)
+        dock.use(.bigAndClear)
+        dock.draft.size = 60
+        dock.apply()
+        check("no Put back after you changed something yourself", !dock.canUndoChoice)
+        dock.myDockHides = true
+        let hiddenRestarts = restarts
+        dock.use(.smallAndQuick)
+        check("no ready-made choice while My Dock hides the real Dock", restarts == hiddenRestarts && !dock.hasChanges)
+        dock.myDockHides = false
+
         let quitBefore = restarts
         dock.set(.forMyDock)
         domain.sync()
