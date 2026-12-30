@@ -26,9 +26,21 @@ Kies met één klik een look die al klaarstaat, of maak er zelf een. **Zoek een 
 
 <br>
 
+<img src="docs/images/readme/glass-nl.svg" width="100%" alt="Fan van het glas van macOS? Echt glas: een glazen Dock waar gekleurde heuvels doorheen schijnen">
+
+Voor het echte glas heb je macOS 26 of nieuwer nodig. Oudere Macs krijgen een zachte vervaging.
+
+<br>
+
 <img src="docs/images/readme/hover-nl.svg" width="100%" alt="Kies je animatie: iconen in een Dock die golven, kantelen of gloeien onder de muis">
 
-Kies wat je iconen doen onder je muis, en wat er gebeurt als een app opent: stuiteren, een grote sprong, wiebelen en meer. Of helemaal niets.
+Kies wat je iconen doen onder je muis, wat er gebeurt als een app opent, en hoe alles beweegt: veerkrachtig, zacht, elastisch of stuiterend. Of helemaal niets.
+
+<br>
+
+<img src="docs/images/readme/mark-nl.svg" width="100%" alt="Welke app staat open? Jouw teken: Docks met een hartje, een regenboog en een pootje onder de iconen">
+
+Kies een teken voor open apps, of gebruik een eigen plaatje of GIF. Dockiko maakt het passend.
 
 <br>
 
@@ -36,13 +48,19 @@ Kies wat je iconen doen onder je muis, en wat er gebeurt als een app opent: stui
 
 Jij vinkt aan welke apps blijven, en Dockiko zet ze op volgorde. Finder en de Prullenmand mogen overal staan. Toch niet fijn? **Zet terug zoals het was.**
 
+<br>
+
+<img src="docs/images/readme/window-nl.svg" width="100%" alt="Wat doet het? Kijk maar: het venster van Dockiko, met vakjes die elke beweging laten zien en bovenin de Dock die het voordoet">
+
+Klik op een deel van de Dock bovenin om het te veranderen. Toch niet? Met **⌘Z** draai je het terug.
+
 <details>
 <summary><b>Alles wat het kan</b></summary>
 
 **Mijn Dock, een Dock van jezelf**
 - **Onder, links of rechts**, op één scherm of op allemaal. Hij kan zich vanzelf verbergen.
-- **Thema's** en je eigen kleuren, doorzichtig, ronde hoeken, schaduw en ruimte tussen de iconen.
-- **Een teken onder open apps**: een zacht licht, een sterretje, een hartje, een regenboog, puntjes of een streep.
+- **Thema's**, glas en je eigen kleuren, doorzichtig, ronde hoeken, schaduw en ruimte tussen de iconen.
+- **Een teken onder open apps**: een zacht licht, een sterretje, een hartje, een regenboog, puntjes, een streep of een eigen plaatje.
 - **Mappen** met apps erin, en mappen van je Mac, zoals Downloads, met de nieuwste bestanden bovenaan.
 - **Streepjes, lege ruimtes en labels** tussen je apps.
 - **Sleep een bestand** op een app om het te openen, of op de Prullenmand om het weg te gooien.
@@ -52,14 +70,14 @@ Jij vinkt aan welke apps blijven, en Dockiko zet ze op volgorde. Finder en de Pr
 - **Vergrendel Mijn Dock**, zodat er niets per ongeluk verschuift.
 
 **De Dock van je Mac**
-- Grootte, vergroting, plek, sneller verbergen, recente apps en lege ruimtes, met een voorbeeld voordat je het toepast.
+- Grootte, vergroting, plek, sneller verbergen, recente apps en lege ruimtes, met een voorbeeld voordat je het toepast. Of een kant-en-klare keuze met één klik.
 - **Terug naar mijn oude Dock**: Dockiko bewaart een kopie van je instellingen voordat er iets verandert.
 
 **Zoekbalk**
 - ⌥ Spatie vindt apps, bestanden en mappen, maakt sommen (`12*4+3`) en heeft snelle acties.
 
 **En ook**
-- **⌘F** doorzoekt alle instellingen.
+- **⌘F** vindt elke instelling en laat hem oplichten, met **⌘Z** draai je een wijziging terug.
 - **Rustige modus** voor oudere Macs: geen animaties en geen vervaging.
 - **Elke dag een kopie van je instellingen**, alleen op je Mac.
 - **Deel van een familie**: met [Nuviko](https://github.com/Catelixs/Nuviko) geef je je apps dezelfde stijl.
@@ -84,7 +102,7 @@ Apple vertrouwt alleen apps van ontwikkelaars met een betaald ontwikkelaarsaccou
 <summary><b>Goed om te weten</b></summary>
 
 - **Dockiko verandert niet de kleuren van de Dock van je Mac.** macOS heeft daar geen veilige manier voor; het kan alleen als je een beveiliging van je Mac uitzet. Dat doet Dockiko nooit en vraagt het ook nooit. Daarom krijg je een Dock van Dockiko zelf.
-- **Twee Docks?** Zet **De echte Dock verbergen** aan, dan blijft alleen de jouwe over. Stop je Dockiko, dan komt de andere terug. Met ⌥⌘D haal je een verborgen Dock ook altijd tevoorschijn.
+- **Twee Docks?** Zet **De Dock van macOS verbergen** aan, dan blijft alleen de jouwe over. Stop je Dockiko, dan komt de andere terug. Met ⌥⌘D haal je een verborgen Dock ook altijd tevoorschijn.
 - **Liever ⌘ Spatie voor de zoekbalk?** Dockiko legt uit hoe je die bij Spotlight uitzet. Dat verandert het nooit zelf.
 </details>
 

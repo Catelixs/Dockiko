@@ -26,9 +26,21 @@ Pick a ready-made look with one click, or make one yourself. **Find match** take
 
 <br>
 
+<img src="docs/images/readme/glass-en.svg" width="100%" alt="Love the look of macOS? Real glass: a glass Dock with coloured hills shining through">
+
+The real glass needs macOS 26 or newer. Older Macs get a soft blur.
+
+<br>
+
 <img src="docs/images/readme/hover-en.svg" width="100%" alt="Pick a move: icons in a Dock that wave, tilt or glow under the mouse">
 
-Choose what your icons do under the mouse, and what happens when an app opens: a bounce, a big jump, a wiggle and more. Or nothing at all.
+Choose what your icons do under the mouse, what happens when an app opens, and how it all moves: springy, soft, elastic or bouncing. Or nothing at all.
+
+<br>
+
+<img src="docs/images/readme/mark-en.svg" width="100%" alt="Which app is open? Your mark: Docks with a heart, a rainbow and a paw under the icons">
+
+Pick a mark for open apps, or use a picture or GIF of your own. Dockiko makes it fit.
 
 <br>
 
@@ -36,13 +48,19 @@ Choose what your icons do under the mouse, and what happens when an app opens: a
 
 You tick the apps that stay, and Dockiko puts them in order. Finder and the Trash may go anywhere. Not what you wanted? **Put back as it was.**
 
+<br>
+
+<img src="docs/images/readme/window-en.svg" width="100%" alt="What does it do? Just look: the window of Dockiko, with tiles that show each movement and the Dock at the top that plays it">
+
+Click a part of the Dock at the top to change it. Changed your mind? **⌘Z** takes it back.
+
 <details>
 <summary><b>Everything it can do</b></summary>
 
 **My Dock, a Dock of your own**
 - **At the bottom, left or right**, on one screen or on all of them. It can hide by itself.
-- **Themes** and your own colours, see-through, round corners, shadow, and room between the icons.
-- **A mark under open apps**: a soft light, a sparkle, a heart, a rainbow, dots or a line.
+- **Themes**, glass and your own colours, see-through, round corners, shadow, and room between the icons.
+- **A mark under open apps**: a soft light, a sparkle, a heart, a rainbow, dots, a line, or a picture of your own.
 - **Folders** with apps in them, and folders of your Mac, such as Downloads, with the newest files first.
 - **Lines, spaces and labels** between your apps.
 - **Drop a file** on an app to open it, or on the Trash to throw it away.
@@ -52,14 +70,14 @@ You tick the apps that stay, and Dockiko puts them in order. Finder and the Tras
 - **Lock My Dock**, so nothing moves by accident.
 
 **The Dock of your Mac**
-- Size, magnification, place, faster hiding, recent apps and empty spaces, with an example before you apply it.
+- Size, magnification, place, faster hiding, recent apps and empty spaces, with an example before you apply it. Or a ready-made choice with one click.
 - **Back to my old Dock**: Dockiko keeps a copy of your settings before it changes anything.
 
 **Search bar**
 - ⌥ Space finds apps, files and folders, does sums (`12*4+3`) and has quick actions.
 
 **And also**
-- **⌘F** searches all settings.
+- **⌘F** finds every setting and lights it up, **⌘Z** takes back what you changed.
 - **Calm mode** for older Macs: no animations and no blur.
 - **A copy of your settings every day**, only on your Mac.
 - **Part of a family**: with [Nuviko](https://github.com/Catelixs/Nuviko) you give your apps the same style.
@@ -84,7 +102,7 @@ Apple only trusts apps from developers with a paid developer account who send ev
 <summary><b>Good to know</b></summary>
 
 - **Dockiko does not change the colours of the Dock of your Mac.** macOS has no safe way to do that; it only works by turning off a protection of your Mac. Dockiko never does that and never asks you to. That is why it gives you a Dock of its own.
-- **Two Docks?** Turn on **Hide the real Dock** and only yours is left. If you quit Dockiko, the other one comes back. ⌥⌘D always shows a hidden Dock too.
+- **Two Docks?** Turn on **Hide the Dock of macOS** and only yours is left. If you quit Dockiko, the other one comes back. ⌥⌘D always shows a hidden Dock too.
 - **Want ⌘ Space for the search bar?** Dockiko explains how to turn it off for Spotlight. It never changes that by itself.
 </details>
 
