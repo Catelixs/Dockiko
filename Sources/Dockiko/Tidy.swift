@@ -191,9 +191,18 @@ extension MyDock {
         settings.change { $0.myDock.entries = old }
     }
 
+    /// Something to tick: before My Dock was ever on, that is the apps of the real Dock (My Dock itself stays off).
+    @discardableResult static func readyToTidy() -> Bool {
+        if !AppSettings.shared.values.myDock.isFilled { AppSettings.shared.change { fill(&$0.myDock) } }
+        return !AppSettings.shared.values.myDock.entries.isEmpty
+    }
+
     /// Opens the window on My Dock with "Tidy up my Dock" (from the right-click menu and the search bar).
     static func showTidy() {
+        let ready = readyToTidy()
         AppDelegate.shared?.openWindow(tab: .myDock)
+        // Emptied by hand: the page itself shows how to add apps.
+        guard ready else { return ViewState.shared.show(.myDock, at: "edit") }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { ViewState.shared.showsTidy = true }
     }
 }

@@ -593,7 +593,7 @@ final class MyDock: ObservableObject {
         settings.change { Self.fill(&$0.myDock) }
     }
 
-    private static func fill(_ my: inout MyDockSettings) {
+    static func fill(_ my: inout MyDockSettings) {
         var paths = RealDock.shared.domain.appsInDock.filter(Apps.exists)
         let finder = "/System/Library/CoreServices/Finder.app"
         if !paths.contains(finder) { paths.insert(finder, at: 0) }

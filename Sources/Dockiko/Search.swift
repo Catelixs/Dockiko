@@ -685,12 +685,17 @@ struct SearchView: View {
         HStack(spacing: 12) {
             // Not a magnifying glass on its own: a little Dock with a dot that searches.
             Image(systemName: "dock.rectangle").font(.system(size: 20, weight: .semibold)).foregroundColor(ink.opacity(0.75))
-            TextField("", text: $search.query, prompt: Text(L("Find apps, files, folders, or do a sum")).foregroundColor(ink.opacity(0.45)))
-                .textFieldStyle(.plain)
-                .font(.system(size: 22, weight: .regular))
-                .foregroundColor(ink)
-                .focused($focused)
-            Text(settings.values.search.hotKey.title).font(.caption.weight(.medium)).foregroundColor(ink.opacity(0.5))
+            // The hint is drawn here: macOS gives its own the colour of light or dark mode, not of the theme (pale on orange).
+            ZStack(alignment: .leading) {
+                if search.query.isEmpty {
+                    Text(L("Find apps, files, folders, or do a sum")).foregroundColor(ink.opacity(0.65)).lineLimit(1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+                TextField("", text: $search.query).textFieldStyle(.plain).foregroundColor(ink).focused($focused)
+                    .accessibilityLabel(L("Find apps, files, folders, or do a sum"))
+            }
+            .font(.system(size: 22, weight: .regular))
+            Text(settings.values.search.hotKey.title).font(.caption.weight(.medium)).foregroundColor(ink.opacity(0.65))
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(RoundedRectangle(cornerRadius: 6).strokeBorder(ink.opacity(0.25)))
         }

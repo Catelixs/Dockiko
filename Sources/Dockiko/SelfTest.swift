@@ -689,6 +689,14 @@ enum SelfTest {
         // Put back after tidying: only while My Dock is still as tidying made it.
         let keptPrefs = AppSettings.shared.values
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        // Asked from the search bar before My Dock was ever on: the apps of the real Dock are there to tick, and My Dock stays off.
+        AppSettings.shared.change { $0.myDock = MyDockSettings() }
+        MyDock.readyToTidy()
+        check("tidying before My Dock was ever on starts with the apps of the real Dock",
+              AppSettings.shared.values.myDock.isFilled && !AppSettings.shared.values.myDock.isOn && !AppSettings.shared.values.myDock.entries.isEmpty)
+        // Emptied by hand: it stays empty, and there is nothing to tidy.
+        AppSettings.shared.change { $0.myDock.entries = [] }
+        check("an emptied My Dock is not filled again to tidy it", !MyDock.readyToTidy() && AppSettings.shared.values.myDock.entries.isEmpty)
         AppSettings.shared.change { $0.myDock.entries = [chess, finder, mail] }
         settle()
         MyDock.shared.tidy(keep: [chess.id, finder.id, mail.id], order: .name)
