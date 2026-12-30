@@ -740,6 +740,12 @@ enum SelfTest {
         check("no number changes nothing", ["", "abc", "nan", "inf", "1.2.3", "--4", "😀", "٤٤"].allSatisfy { NumberText.read($0, in: 0...100, decimals: 1) == nil })
         check("a very long number does no harm", NumberText.read(String(repeating: "9", count: 100_000), in: 0...100, decimals: 0) == 100)
         check("every place in the settings is different", Set(SettingsPlace.all.map(\.id)).count == SettingsPlace.all.count)
+        // The window was put in parts: a word must bring you to the part that has the setting now.
+        let homes: [(String, AppSection)] = [("size", .appearance), ("grootte", .appearance), ("namen", .appearance), ("puntje", .appearance), ("doorzichtig", .appearance), ("schaduw", .appearance),
+                                             ("plek", .behaviour), ("muis", .behaviour), ("beweging", .behaviour), ("sneltoets", .behaviour), ("profiel", .profiles), ("toevoegen", .apps)]
+        check("searching brings you to the part that has the setting", homes.allSatisfy { word, home in
+            SettingsPlace.find(word).first { $0.tab == .myDock }.map { AppSection.of($0.anchor, on: .myDock) == home } ?? false
+        })
         check("a whole page typed in does no harm", SettingsPlace.find(String(repeating: "a", count: 100_000)).isEmpty)
     }
 

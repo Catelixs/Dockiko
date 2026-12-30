@@ -63,7 +63,7 @@ enum AppSection: String, Identifiable {
     static func of(_ anchor: String?, on tab: AppTab) -> AppSection {
         switch (tab, anchor) {
         case (.myDock, "edit"): return .apps
-        case (.myDock, "look"), (.myDock, "movement"): return .behaviour
+        case (.myDock, "look"), (.myDock, "movement"), (.myDock, "hide"): return .behaviour
         case (.myDock, "profiles"): return .profiles
         case (.realDock, "hiding"): return .hiding
         case (.realDock, "windows"), (.realDock, "spaces"): return .windows

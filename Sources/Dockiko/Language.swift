@@ -379,7 +379,6 @@ enum Translations {
         "Light or dark": "Licht of donker",
         "Like macOS": "Zoals macOS",
         "Like the Mac": "Zoals de Mac",
-        "Look and feel": "Uiterlijk en gevoel",
         "Looking…": "Zoeken…",
         "Make icons bigger under the mouse": "Iconen groter maken onder de muis",
         "Make your Dock your own.": "Maak je Dock van jezelf.",

@@ -884,6 +884,7 @@ struct MyDockAppearance: View {
                 }
             }
         }
+        .id("shape")
         CoffeeNote(dutch: settings.isDutch).frame(maxWidth: .infinity)
     }
 
@@ -1034,6 +1035,7 @@ struct MyDockBehaviour: View {
                 }
             }
         }
+        .id("hide")
         Text(L("Tip: right-click My Dock itself to change the look, the profile or the size without this window."))
             .font(.caption).foregroundColor(.secondary)
     }
