@@ -1,42 +1,80 @@
 import AppKit
 import SwiftUI
 
-// "Search the settings" (⌘F): type a word, and go straight to the part of the window where it is.
+// "Search the settings" (⌘F): type a word, and go straight to that one setting.
 
 struct SettingsPlace: Identifiable, Equatable {
     let id: String
     let tab: AppTab
-    /// The card on the page; nil: the top of the page.
-    let anchor: String?
+    /// The part of the page; nil: a page without parts, or the pop-up with profiles.
+    let section: AppSection?
+    /// The words of the row or card itself: that one lights up.
     let title: String
     /// Other words people may type, in English and Dutch. Never shown, so not translated.
     let words: [String]
+    /// A setting that is only there after another choice: this one lights up as long as it is not.
+    var near: String?
 
     static var all: [SettingsPlace] {
-        [SettingsPlace(id: "choices", tab: .realDock, anchor: "choices", title: L("Ready-made choices"), words: ["preset", "quick", "small", "big", "default", "snel", "klein", "groot", "standaard", "keuzes"]),
-         SettingsPlace(id: "size", tab: .realDock, anchor: "size", title: L("Size and place"), words: ["size", "magnification", "magnify", "position", "left", "right", "bottom", "grootte", "vergroting", "plek", "links", "rechts", "onder"]),
-         SettingsPlace(id: "hiding", tab: .realDock, anchor: "hiding", title: L("Hiding"), words: ["hide", "autohide", "delay", "speed", "verbergen", "wachten", "snelheid"]),
-         SettingsPlace(id: "windows", tab: .realDock, anchor: "windows", title: L("Apps and windows"), words: ["minimise", "minimize", "effect", "recent", "bounce", "klein maken", "recente", "stuiteren", "genie"]),
-         SettingsPlace(id: "spaces", tab: .realDock, anchor: "spaces", title: L("Empty spaces"), words: ["spacer", "space", "gap", "lege ruimte", "ruimte", "tussenruimte"]),
-         SettingsPlace(id: "old", tab: .realDock, anchor: "choices", title: L("Back to your old Dock"), words: ["restore", "undo", "old", "terug", "oude", "herstel"]),
-         SettingsPlace(id: "looks", tab: .myDock, anchor: "looks", title: L("Ready-made looks"), words: ["look", "gif", "picture", "plaatje", "bolletje", "mark", "style", "preset", "save look", "stijl", "looks", "bewaren", "candy", "ocean", "oceaan", "snoepje"]),
-         SettingsPlace(id: "theme", tab: .myDock, anchor: "theme", title: L("Theme"), words: ["colour", "color", "match", "wallpaper", "own", "kleur", "achtergrond", "eigen", "thema", "glass", "tint", "glas", "macos"]),
-         SettingsPlace(id: "edit", tab: .myDock, anchor: "edit", title: L("Edit My Dock"), words: ["apps", "folder", "add", "order", "import", "file", "lock", "label", "space", "group", "icon", "map", "toevoegen", "volgorde", "bestand", "vergrendel", "groep", "icoon", "ruimte", "tidy", "sort", "clean", "trash", "finder", "favourite", "downloads", "opruimen", "ordenen", "sorteren", "prullenmand", "favoriete", "mappen"]),
-         SettingsPlace(id: "profiles", tab: .myDock, anchor: "profiles", title: L("Profiles"), words: ["profile", "work", "games", "switch", "automatic", "time", "profiel", "werk", "wisselen", "vanzelf", "automatisch", "tijd"]),
-         SettingsPlace(id: "shape", tab: .myDock, anchor: "shape", title: L("Size of the icons"), words: ["size", "big", "names", "corner", "round", "spacing", "room", "see-through", "transparent", "opacity", "dot", "mark", "heart", "sparkle", "rainbow", "glow", "grootte", "groot", "klein", "namen", "hoek", "rond", "ruimte", "doorzichtig", "stip", "puntje", "hartje", "sterretje", "regenboog", "licht", "lijn", "open apps"]),
-         SettingsPlace(id: "look", tab: .myDock, anchor: "look", title: L("Behaviour"), words: ["place", "screen", "every screen", "effect", "bounce", "plek", "scherm", "elk scherm", "stuiteren", "mouse", "hover", "animation", "wave", "tilt", "muis", "animatie", "golf", "kantelen"]),
-         SettingsPlace(id: "hide", tab: .myDock, anchor: "hide", title: L("Hide My Dock automatically"), words: ["hide", "real dock", "shortcut", "lock", "open apps", "verbergen", "echte dock", "sneltoets", "vergrendel"]),
-         SettingsPlace(id: "movement", tab: .myDock, anchor: "movement", title: L("Movement"), words: ["ease", "elastic", "spring", "easing", "duration", "beweging", "elastisch", "veer", "stuiter", "duur"]),
-         SettingsPlace(id: "more", tab: .myDock, anchor: "more", title: L("More to change"), words: ["blur", "edge", "border", "shadow", "vervaging", "rand", "schaduw"]),
-         SettingsPlace(id: "shortcut", tab: .search, anchor: "shortcut", title: L("Shortcut"), words: ["hotkey", "key", "space", "sneltoets", "toets", "spatie"]),
-         SettingsPlace(id: "finds", tab: .search, anchor: "finds", title: L("What it finds"), words: ["files", "folders", "recent", "bestanden", "mappen", "zoeken"]),
-         SettingsPlace(id: "spotlight", tab: .search, anchor: "spotlight", title: L("And Spotlight itself?"), words: ["spotlight"]),
-         SettingsPlace(id: "commandspace", tab: .search, anchor: "commandspace", title: L("Use ⌘ Space for Dockiko"), words: ["command", "cmd", "⌘", "spotlight"]),
-         SettingsPlace(id: "general", tab: .settings, anchor: "general", title: L("General"), words: ["language", "login", "menu bar", "calm", "older", "battery", "taal", "inloggen", "menubalk", "rustig", "oude mac", "batterij", "english", "nederlands"]),
-         SettingsPlace(id: "style", tab: .settings, anchor: "style", title: L("App style"), words: ["window", "dark", "light", "theme", "venster", "donker", "licht", "thema"]),
-         SettingsPlace(id: "backups", tab: .settings, anchor: "backups", title: L("Backups"), words: ["backup", "copy", "restore", "reservekopie", "kopie", "terugzetten"]),
-         SettingsPlace(id: "updates", tab: .settings, anchor: "updates", title: L("Updates"), words: ["version", "update", "versie", "bijwerken", "nieuw"]),
-         SettingsPlace(id: "about", tab: .settings, anchor: "about", title: L("About Dockiko"), words: ["problem", "coffee", "folder", "about", "probleem", "koffie", "map", "over"])]
+        [SettingsPlace(id: "looks", tab: .myDock, section: .style, title: L("Ready-made looks"), words: ["look", "preset", "save look", "stijl", "looks", "bewaren", "candy", "ocean", "oceaan", "snoepje", "uiterlijk", "style"]),
+         SettingsPlace(id: "theme", tab: .myDock, section: .bar, title: L("Theme"), words: ["colour", "color", "kleur", "thema", "night", "sun", "nacht", "zon", "bar", "balk", "achtergrond"]),
+         SettingsPlace(id: "match", tab: .myDock, section: .bar, title: L("Change along with the wallpaper"), words: ["match", "wallpaper", "achtergrond", "find match", "bureaublad"], near: L("Theme")),
+         SettingsPlace(id: "own", tab: .myDock, section: .bar, title: L("Your own colours"), words: ["own", "colour", "color", "eigen", "kleur", "gradient", "verloop"], near: L("Theme")),
+         SettingsPlace(id: "glass", tab: .myDock, section: .bar, title: L("Kind of glass"), words: ["glass", "liquid", "macos", "glas", "vloeibaar", "clear", "helder"], near: L("Theme")),
+         SettingsPlace(id: "tint", tab: .myDock, section: .bar, title: L("Colour in the glass"), words: ["tint", "colour", "color", "kleur", "glass", "glas"], near: L("Theme")),
+         SettingsPlace(id: "round", tab: .myDock, section: .bar, title: L("Round corners"), words: ["corner", "round", "hoek", "hoeken", "rond"]),
+         SettingsPlace(id: "opacity", tab: .myDock, section: .bar, title: L("See-through"), words: ["transparent", "opacity", "doorzichtig", "doorschijnend"]),
+         SettingsPlace(id: "shadow", tab: .myDock, section: .bar, title: L("Shadow"), words: ["schaduw"]),
+         SettingsPlace(id: "edge", tab: .myDock, section: .bar, title: L("Edge"), words: ["border", "line", "rand", "lijn"]),
+         SettingsPlace(id: "edgecolour", tab: .myDock, section: .bar, title: L("Colour of the edge"), words: ["border", "colour", "color", "rand", "kleur"], near: L("Edge")),
+         SettingsPlace(id: "blur", tab: .myDock, section: .bar, title: L("Blur what is behind it"), words: ["blur", "vervaging", "wazig"]),
+         SettingsPlace(id: "iconsize", tab: .myDock, section: .icons, title: L("Size of the icons"), words: ["size", "big", "small", "grootte", "groot", "klein"]),
+         SettingsPlace(id: "spacing", tab: .myDock, section: .icons, title: L("Room between the icons"), words: ["spacing", "space", "gap", "ruimte", "afstand"]),
+         SettingsPlace(id: "names", tab: .myDock, section: .icons, title: L("Names under the icons"), words: ["names", "label", "namen", "naam"]),
+         SettingsPlace(id: "marks", tab: .myDock, section: .icons, title: L("Under open apps"), words: ["dot", "mark", "heart", "sparkle", "rainbow", "glow", "gif", "picture", "stip", "puntje", "bolletje", "hartje", "sterretje", "regenboog", "licht", "lijn", "plaatje", "open apps"]),
+         SettingsPlace(id: "mouse", tab: .myDock, section: .movement, title: L("Under the mouse"), words: ["mouse", "hover", "magnify", "wave", "tilt", "rise", "muis", "groter", "golf", "kantelen", "vergroting", "effect"]),
+         SettingsPlace(id: "open", tab: .myDock, section: .movement, title: L("When an app opens"), words: ["bounce", "jump", "wiggle", "pop", "stuiteren", "springen", "wiebelen", "effect"]),
+         SettingsPlace(id: "movement", tab: .myDock, section: .movement, title: L("How it moves"), words: ["movement", "animation", "ease", "elastic", "spring", "easing", "beweging", "animatie", "elastisch", "veer", "bouncing"]),
+         SettingsPlace(id: "duration", tab: .myDock, section: .movement, title: L("How long"), words: ["duration", "speed", "duur", "snelheid", "tijd"], near: L("How it moves")),
+         SettingsPlace(id: "strength", tab: .myDock, section: .movement, title: L("How strong"), words: ["strength", "sterkte", "kracht"], near: L("How it moves")),
+         SettingsPlace(id: "edit", tab: .myDock, section: .apps, title: L("Edit My Dock"), words: ["apps", "folder", "add", "order", "import", "file", "label", "space", "group", "icon", "map", "toevoegen", "volgorde", "bestand", "groep", "icoon", "ruimte", "tidy", "sort", "clean", "trash", "finder", "favourite", "downloads", "opruimen", "ordenen", "sorteren", "prullenmand", "favoriete", "mappen"]),
+         SettingsPlace(id: "place", tab: .myDock, section: .place, title: L("Place on the screen"), words: ["place", "position", "left", "right", "bottom", "plek", "links", "rechts", "onder", "side", "kant"]),
+         SettingsPlace(id: "screens", tab: .myDock, section: .place, title: L("On every screen"), words: ["screen", "monitor", "display", "scherm", "schermen", "elk scherm"], near: L("Place on the screen")),
+         SettingsPlace(id: "hide", tab: .myDock, section: .place, title: L("Hide My Dock automatically"), words: ["hide", "autohide", "verbergen", "vanzelf"]),
+         SettingsPlace(id: "hidereal", tab: .myDock, section: .place, title: L("Hide the Dock of macOS"), words: ["hide", "real dock", "replace", "verbergen", "echte dock", "vervangen"]),
+         SettingsPlace(id: "running", tab: .myDock, section: .place, title: L("Also show open apps"), words: ["open apps", "running", "actieve"]),
+         SettingsPlace(id: "lock", tab: .myDock, section: .place, title: L("Lock My Dock"), words: ["lock", "vergrendel", "vast"]),
+         SettingsPlace(id: "key", tab: .myDock, section: .place, title: L("Show and hide My Dock with"), words: ["shortcut", "hotkey", "key", "sneltoets", "toets"]),
+         SettingsPlace(id: "profiles", tab: .myDock, section: nil, title: L("Profiles"), words: ["profile", "work", "games", "switch", "automatic", "time", "profiel", "werk", "wisselen", "vanzelf", "automatisch", "tijd"]),
+         SettingsPlace(id: "choices", tab: .realDock, section: .size, title: L("Ready-made choices"), words: ["preset", "quick", "small", "big", "default", "snel", "klein", "groot", "standaard", "keuzes"]),
+         SettingsPlace(id: "old", tab: .realDock, section: nil, title: L("Back to my old Dock"), words: ["restore", "undo", "old", "terug", "oude", "herstel"]),
+         SettingsPlace(id: "realsize", tab: .realDock, section: .size, title: L("Size of the icons"), words: ["size", "big", "small", "grootte", "groot", "klein"]),
+         SettingsPlace(id: "realmouse", tab: .realDock, section: .size, title: L("Make icons bigger under the mouse"), words: ["magnification", "magnify", "mouse", "vergroting", "muis", "groter"]),
+         SettingsPlace(id: "realbig", tab: .realDock, section: .size, title: L("How big"), words: ["magnification", "vergroting"], near: L("Make icons bigger under the mouse")),
+         SettingsPlace(id: "realplace", tab: .realDock, section: .size, title: L("Place on the screen"), words: ["position", "left", "right", "bottom", "plek", "links", "rechts", "onder"]),
+         SettingsPlace(id: "hiding", tab: .realDock, section: .hiding, title: L("Hide the Dock by itself"), words: ["hiding", "hide", "autohide", "verbergen", "vanzelf"]),
+         SettingsPlace(id: "delay", tab: .realDock, section: .hiding, title: L("Wait before it comes up"), words: ["delay", "hide", "wachten", "vertraging"], near: L("Hide the Dock by itself")),
+         SettingsPlace(id: "speed", tab: .realDock, section: .hiding, title: L("Speed of sliding in and out"), words: ["speed", "fast", "slow", "snelheid", "snel", "langzaam"], near: L("Hide the Dock by itself")),
+         SettingsPlace(id: "recents", tab: .realDock, section: .windows, title: L("Show recent apps"), words: ["recent", "recente"]),
+         SettingsPlace(id: "bounce", tab: .realDock, section: .windows, title: L("Bounce when an app opens"), words: ["bounce", "stuiteren"]),
+         SettingsPlace(id: "minimise", tab: .realDock, section: .windows, title: L("Put windows into their app's icon"), words: ["minimise", "minimize", "window", "klein maken", "venster"]),
+         SettingsPlace(id: "genie", tab: .realDock, section: .windows, title: L("Effect when a window gets small"), words: ["genie", "minimise", "minimize", "effect", "geest"]),
+         SettingsPlace(id: "spaces", tab: .realDock, section: .windows, title: L("Empty spaces"), words: ["spacer", "space", "gap", "lege ruimte", "ruimte", "tussenruimte"]),
+         SettingsPlace(id: "search", tab: .search, section: nil, title: L("Search bar"), words: ["search", "zoeken", "zoekbalk", "spotlight"]),
+         SettingsPlace(id: "shortcut", tab: .search, section: nil, title: L("Open the search bar with"), words: ["hotkey", "shortcut", "key", "space", "sneltoets", "toets", "spatie"]),
+         SettingsPlace(id: "finds", tab: .search, section: nil, title: L("What it finds"), words: ["files", "folders", "recent", "sums", "bestanden", "mappen", "zoeken", "sommen"]),
+         SettingsPlace(id: "files", tab: .search, section: nil, title: L("Files and folders"), words: ["files", "folders", "bestanden", "mappen"]),
+         SettingsPlace(id: "spotlight", tab: .search, section: nil, title: L("And Spotlight itself?"), words: ["spotlight"]),
+         SettingsPlace(id: "commandspace", tab: .search, section: nil, title: L("Use ⌘ Space for Dockiko"), words: ["command", "cmd", "⌘", "spotlight"]),
+         SettingsPlace(id: "language", tab: .settings, section: nil, title: L("Language"), words: ["language", "taal", "english", "nederlands", "dutch"]),
+         SettingsPlace(id: "login", tab: .settings, section: nil, title: L("Open at login"), words: ["login", "start", "inloggen", "opstarten"]),
+         SettingsPlace(id: "menubar", tab: .settings, section: nil, title: L("Icon in the menu bar"), words: ["menu bar", "menubalk"]),
+         SettingsPlace(id: "calm", tab: .settings, section: nil, title: L("Calm mode"), words: ["calm", "older", "battery", "animation", "rustig", "oude mac", "batterij", "animatie"]),
+         SettingsPlace(id: "style", tab: .settings, section: nil, title: L("App style"), words: ["window", "dark", "light", "theme", "venster", "donker", "licht", "thema"]),
+         SettingsPlace(id: "backups", tab: .settings, section: nil, title: L("Backups"), words: ["backup", "copy", "restore", "reservekopie", "kopie", "terugzetten"]),
+         SettingsPlace(id: "updates", tab: .settings, section: nil, title: L("Updates"), words: ["version", "update", "versie", "bijwerken", "nieuw"]),
+         SettingsPlace(id: "daily", tab: .settings, section: nil, title: L("Check once a day"), words: ["update", "internet", "versie", "dagelijks"]),
+         SettingsPlace(id: "about", tab: .settings, section: nil, title: L("About Dockiko"), words: ["problem", "coffee", "folder", "about", "probleem", "koffie", "map", "over"])]
     }
 
     /// The places that fit the words typed, best first: a title that starts with it, then a title with it, then other words.
@@ -78,7 +116,7 @@ struct SettingsSearchField: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .frame(minWidth: 44, maxWidth: 210)
+        .frame(minWidth: 84, maxWidth: 210)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
         .background {
             // ⌘F puts the cursor in the field, as in every Mac app.
@@ -88,7 +126,7 @@ struct SettingsSearchField: View {
     }
 
     private func go(_ place: SettingsPlace) {
-        state.show(place.tab, at: place.anchor)
+        state.show(place)
         text = ""
         focused = false
     }
@@ -108,14 +146,14 @@ struct SettingsSearchResults: View {
                 }
                 ForEach(found) { place in
                     Button {
-                        state.show(place.tab, at: place.anchor)
+                        state.show(place)
                         text = ""
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: place.tab.symbol).frame(width: 18).foregroundColor(.secondary)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(place.title).font(.system(size: 13, weight: .medium))
-                                Text(place.tab.title).font(.caption).foregroundColor(.secondary)
+                                Text([place.tab.title, place.section?.title].compactMap { $0 }.joined(separator: " › ")).font(.caption).foregroundColor(.secondary)
                             }
                             Spacer()
                         }

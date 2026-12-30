@@ -202,7 +202,7 @@ extension MyDock {
         let ready = readyToTidy()
         AppDelegate.shared?.openWindow(tab: .myDock)
         // Emptied by hand: the page itself shows how to add apps.
-        guard ready else { return ViewState.shared.show(.myDock, at: "edit") }
+        guard ready else { return ViewState.shared.show(.myDock, .apps) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { ViewState.shared.showsTidy = true }
     }
 }
@@ -255,7 +255,7 @@ struct TidySheet: View {
             }
             .pickerStyle(.segmented)
             Text(L("This is how My Dock will look:")).font(.callout)
-            DockEditorPreview(settings: settings, entries: result)
+            TidiedDock(settings: settings, entries: result)
             HStack {
                 Text(L("You can put it back afterwards with one click.")).font(.caption).foregroundColor(.secondary)
                 Spacer()

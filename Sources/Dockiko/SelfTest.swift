@@ -33,6 +33,7 @@ enum SelfTest {
         customise()
         smallThings(folder)
         placesAndRules(folder)
+        undoing()
         testerIdeas()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
@@ -724,16 +725,16 @@ enum SelfTest {
         check("putting a backup back keeps how the real Dock was, and the welcome stays seen", now.myDock.theme == .night && now.knowsBasics
               && now.myDock.realHidingBefore == RealHiding(autohide: false, delay: 0.5))
         // Searching the settings.
-        check("searching the settings finds the right place", SettingsPlace.find("shadow").first?.id == "more" && SettingsPlace.find("backup").first?.id == "backups"
+        check("searching the settings finds the right place", SettingsPlace.find("shadow").first?.id == "shadow" && SettingsPlace.find("backup").first?.id == "backups"
               && SettingsPlace.find("hiding").first?.id == "hiding" && SettingsPlace.find("zzzz").isEmpty && SettingsPlace.find("   ").isEmpty)
         check("every place in the settings opens a part that exists", SettingsPlace.all.allSatisfy { place in
-            let part = AppSection.of(place.anchor, on: place.tab)
-            return place.tab.sections.isEmpty ? part == .whole : place.tab.sections.contains(part)
+            place.section.map { place.tab.sections.contains($0) } ?? (place.tab.sections.isEmpty || ["profiles", "old"].contains(place.id))
         })
-        check("a found place opens its own part", AppSection.of("edit", on: .myDock) == .apps && AppSection.of("look", on: .myDock) == .behaviour
-              && AppSection.of("more", on: .myDock) == .appearance && AppSection.of("spaces", on: .realDock) == .windows)
-        check("another page starts with its first part", { let state = ViewState(); state.show(.myDock, at: "edit"); let apps = state.section
-            state.tab = .realDock; return apps == .apps && state.section == .size }())
+        check("a setting that may not be there has one that is, in the same part", SettingsPlace.all.allSatisfy { place in
+            place.near.map { near in SettingsPlace.all.contains { $0.title == near && $0.near == nil && $0.section == place.section && $0.tab == place.tab } } ?? true
+        })
+        check("another page starts with its first part", { let state = ViewState(); state.show(.myDock, .apps); let apps = state.section
+            state.tab = .realDock; let first = state.section; state.show(.realDock, .apps); return apps == .apps && first == .size && state.section == .size }())
         check("a number typed with a comma, a point or its unit is read", NumberText.read("0,5", in: 0...2, decimals: 1) == 0.5
               && NumberText.read(" 0.5 s", in: 0...2, decimals: 1) == 0.5 && NumberText.read("44 pt", in: 32...96, decimals: 0) == 44 && NumberText.read("44,6", in: 32...96, decimals: 0) == 45)
         check("a number out of range becomes the nearest one", NumberText.read("5000", in: 32...96, decimals: 0) == 96 && NumberText.read("-3", in: 32...96, decimals: 0) == 32)
@@ -741,12 +742,79 @@ enum SelfTest {
         check("a very long number does no harm", NumberText.read(String(repeating: "9", count: 100_000), in: 0...100, decimals: 0) == 100)
         check("every place in the settings is different", Set(SettingsPlace.all.map(\.id)).count == SettingsPlace.all.count)
         // The window was put in parts: a word must bring you to the part that has the setting now.
-        let homes: [(String, AppSection)] = [("size", .appearance), ("grootte", .appearance), ("namen", .appearance), ("puntje", .appearance), ("doorzichtig", .appearance), ("schaduw", .appearance),
-                                             ("plek", .behaviour), ("muis", .behaviour), ("beweging", .behaviour), ("sneltoets", .behaviour), ("profiel", .profiles), ("toevoegen", .apps)]
-        check("searching brings you to the part that has the setting", homes.allSatisfy { word, home in
-            SettingsPlace.find(word).first { $0.tab == .myDock }.map { AppSection.of($0.anchor, on: .myDock) == home } ?? false
-        })
+        let homes: [(String, String)] = [("size", "iconsize"), ("grootte", "iconsize"), ("namen", "names"), ("puntje", "marks"), ("gif", "marks"), ("doorzichtig", "opacity"), ("schaduw", "shadow"),
+                                         ("hoek", "round"), ("glas", "glass"), ("plek", "place"), ("muis", "mouse"), ("beweging", "movement"), ("duur", "duration"), ("stuiteren", "open"),
+                                         ("sneltoets", "key"), ("vergrendel", "lock"), ("profiel", "profiles"), ("toevoegen", "edit")]
+        let wrong = homes.filter { word, home in SettingsPlace.find(word).first { $0.tab == .myDock }?.id != home }
+        if !wrong.isEmpty { print("       wrong: \(wrong)") }
+        check("searching brings you to the setting itself", wrong.isEmpty)
         check("a whole page typed in does no harm", SettingsPlace.find(String(repeating: "a", count: 100_000)).isEmpty)
+    }
+
+    /// Undo: what comes back, what stays, and what is one step.
+    private static func undoing() {
+        var now = Preferences(), history = SettingsHistory(), time = 0.0
+        func change(_ key: AnyKeyPath?, after wait: Double, _ body: (inout Preferences) -> Void) {
+            let before = now
+            time += wait
+            body(&now)
+            history.note(key, from: before, to: now, at: time)
+        }
+        check("nothing to undo at the start", !history.canUndo && history.undo(now) == nil)
+        let start = now
+        for n in 1...30 { change(\Preferences.myDock.iconSize, after: 0.02) { $0.myDock.iconSize = 40 + Double(n) } }
+        now = history.undo(now) ?? now
+        check("a slider that moves is one step", now == start && !history.canUndo && history.canRedo)
+        now = history.redo(now) ?? now
+        check("redo brings it back", now.myDock.iconSize == 70 && history.canUndo && !history.canRedo)
+        change(\Preferences.myDock.iconSize, after: 5) { $0.myDock.iconSize = 50 }
+        change(\Preferences.myDock.shadow, after: 0.1) { $0.myDock.shadow = 0 }
+        now = history.undo(now) ?? now
+        check("another setting is a step of its own", now.myDock.shadow == 1 && now.myDock.iconSize == 50)
+        now = history.undo(now) ?? now
+        check("the same slider later is a new step", now.myDock.iconSize == 70)
+        change(nil, after: 0.1) { DockLook.builtIn[5].apply(to: &$0.myDock) }
+        change(nil, after: 0.1) { DockLook.builtIn[6].apply(to: &$0.myDock) }
+        now = history.undo(now) ?? now
+        check("two quick clicks are two steps", DockLook.builtIn[5].isUsed(by: now.myDock))
+        // Something changes by itself meanwhile: that stays.
+        change(nil, after: 1) { $0.myDock.theme = .night; $0.myDock.hidesRealDock = true }
+        history.close()
+        now.myDock.realHidingBefore = RealHiding(autohide: false, delay: 0.5)
+        now.search.recent = ["/a.app"]
+        now.checksForUpdates = false
+        now = history.undo(now) ?? now
+        check("undo only touches what that step changed", now.myDock.theme == DockLook.builtIn[5].theme && !now.myDock.hidesRealDock
+              && now.myDock.realHidingBefore == RealHiding(autohide: false, delay: 0.5) && now.search.recent == ["/a.app"] && !now.checksForUpdates)
+        change(nil, after: 1) { $0.myDock.entries = [.app("/A.app"), .trash, .folder("F", ["/B.app"])] }
+        let filled = now
+        change(nil, after: 1) { $0.myDock.entries.remove(at: 2); $0.myDock.glassTint = 0xFF0000; $0.myDock.screen = "x" }
+        now = history.undo(now) ?? now
+        check("a removed folder comes back with its apps, and a value that was not there goes", now == filled)
+        change(nil, after: 1) { Profiles.add("One", in: &$0) }
+        change(nil, after: 1) { Profiles.add("Two", in: &$0) }
+        let two = now
+        now = history.undo(now) ?? now
+        check("undo of a new profile keeps the other one", now.profiles.map(\.name) == ["One"] && now.activeProfile == now.profiles.first?.id)
+        now = history.redo(now) ?? now
+        check("and redo brings it back", now == two)
+        for n in 0..<200 { change(nil, after: 1) { $0.myDock.iconSize = 32 + Double(n % 60) } }
+        var steps = 0
+        while let back = history.undo(now) { now = back; steps += 1 }
+        check("at most 50 steps are kept", steps == SettingsHistory.maxSteps && !history.canUndo)
+        let settings = AppSettings(file: FileManager.default.temporaryDirectory.appendingPathComponent("Dockiko undo test \(UUID().uuidString).json"))
+        settings.change { $0.calm = true }
+        settings.changeQuietly { $0.autoProfiles = true }
+        settings.undo()
+        check("what Dockiko changes by itself is no step", !settings.values.calm && settings.values.autoProfiles && !settings.canUndo && settings.canRedo)
+        var my = MyDockSettings()
+        my.theme = .night
+        Trying.shared.enter(.init(id: "a", text: "", show: .look) { $0.theme = .glass })
+        let shown = Trying.shared.shown(my)
+        Trying.shared.leave("b")
+        let stays = Trying.shared.offer != nil
+        Trying.shared.leave("a")
+        check("a choice under the mouse is only shown, never kept", shown.theme == .glass && my.theme == .night && stays && Trying.shared.shown(my) == my)
     }
 
     /// Favourite folders, recent files and profiles that switch by themselves.

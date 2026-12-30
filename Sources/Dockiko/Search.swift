@@ -524,8 +524,8 @@ final class Search: ObservableObject {
         if !q.isEmpty, !s.dockLocked, matches([L("Tidy up my Dock"), "tidy", "order", "sort", "clean", "opruimen", "ordenen", "ordineer", "sorteer", "netjes"]) {
             list.append(SearchResult(id: "act:tidy", kind: .action, title: L("Tidy up my Dock"), subtitle: L("My Dock"), symbol: "wand.and.stars", action: .tidyMyDock))
         }
-        if matches([L("Settings of the real Dock"), "dock", "size", "grootte", "hide", "verbergen"]) {
-            list.append(SearchResult(id: "act:real", kind: .action, title: L("Settings of the real Dock"), subtitle: "Dockiko", symbol: "slider.horizontal.3", action: .openRealDock))
+        if matches([L("Settings of the Dock of macOS"), "dock", "size", "grootte", "hide", "verbergen"]) {
+            list.append(SearchResult(id: "act:real", kind: .action, title: L("Settings of the Dock of macOS"), subtitle: "Dockiko", symbol: "slider.horizontal.3", action: .openRealDock))
         }
         if matches(["Dockiko", L("Settings"), "settings", "instellingen"]) {
             list.append(SearchResult(id: "act:settings", kind: .action, title: L("Open Dockiko"), subtitle: "Dockiko", symbol: "gearshape", action: .openSettings))
@@ -606,7 +606,7 @@ final class Search: ObservableObject {
             if reveal { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]); return }
             if result.kind == .app {
                 Apps.open(path)
-                settings.change { s in
+                settings.changeQuietly { s in
                     s.search.recent.removeAll { $0 == path }
                     s.search.recent.insert(path, at: 0)
                     s.search.recent = Array(s.search.recent.prefix(20))

@@ -117,21 +117,27 @@ private struct CurveAnimation: CustomAnimation {
 }
 
 /// The movement as a small line: from the bottom left (start) to the top right (there).
-struct MovementPicture: View {
+struct MovementLine: View {
     let movement: Movement
+
+    /// Springy and "no movement" have no time of their own: a line that shows what they do.
+    private func progress(_ t: Double) -> Double {
+        switch movement.curve {
+        case .spring: return 1 - exp(-7 * t) * (cos(9 * t) + 0.78 * sin(9 * t))
+        case .none: return t < 0.5 ? 0 : 1
+        default: return movement.progress(t)
+        }
+    }
 
     var body: some View {
         Canvas { context, size in
             var line = Path()
             for n in 0...60 {
-                let t = Double(n) / 60, y = movement.progress(t)
+                let t = Double(n) / 60, y = progress(t)
                 let at = CGPoint(x: 5 + t * (size.width - 10), y: size.height * 0.76 - y * size.height * 0.52)
                 if n == 0 { line.move(to: at) } else { line.addLine(to: at) }
             }
             context.stroke(line, with: .color(.accent), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
-        .frame(width: 76, height: 40)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
-        .accessibilityHidden(true)
     }
 }

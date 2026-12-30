@@ -172,7 +172,7 @@ final class AutoProfiles {
         // Only on a change of situation, so a profile chosen by hand stays.
         guard lastWanted == nil || lastWanted! != wanted else { return }
         lastWanted = .some(wanted)
-        if let wanted, wanted != prefs.activeProfile { settings.change { Profiles.use(wanted, in: &$0) } }
+        if let wanted, wanted != prefs.activeProfile { settings.changeQuietly { Profiles.use(wanted, in: &$0) } }
     }
 
     /// The switch was turned on or the rules changed: look again from the start.

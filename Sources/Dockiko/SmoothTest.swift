@@ -57,7 +57,11 @@ enum SmoothTest {
             ("to Real Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .realDock : .settings }),
             ("to My Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .myDock : .settings }),
             ("to Search and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .search : .settings }),
-            ("between the parts of My Dock", .myDock, 16, 0.2, { n in state.section = AppTab.myDock.sections[n % 4] }),
+            ("between the parts of My Dock", .myDock, 16, 0.2, { n in state.section = AppTab.myDock.sections[n % 6] }),
+            ("size slider, part Icons", .myDock, 120, 0.016, { n in state.section = .icons; settings.change(\Preferences.myDock.iconSize) { $0.myDock.iconSize = 40 + Double(n % 40) / 2 } }),
+            ("round corners slider, part Bar", .myDock, 120, 0.016, { n in state.section = .bar; settings.change(\Preferences.myDock.roundness) { $0.myDock.roundness = Double(n % 50) / 50 } }),
+            ("a choice under the mouse", .myDock, 40, 0.1, { n in let e = HoverEffect.allCases[n / 10 % 5]; state.section = .movement
+                Trying.shared.enter(.init(id: "mouse \(e.rawValue)", text: e.title, show: .mouse) { $0.underMouse = e }) }),
             ("choosing a look", .myDock, 16, 0.2, { n in DockLook.builtIn[n % 8].use() }),
             ("a change on the page Settings", .settings, 60, 0.05, { _ in settings.change { $0.autoProfiles.toggle() } }),
             ("search bar open and close", .settings, 12, 0.5, { n in n % 2 == 0 ? Search.shared.show() : Search.shared.hide() }),
@@ -73,6 +77,7 @@ enum SmoothTest {
             }
             let (name, tab, steps, wait, body) = parts[index]
             MyDock.shared.hovered = nil
+            Trying.shared.leave(Trying.shared.offer?.id ?? "")
             state.tab = tab
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 if let page = scrollView(in: NSApp.windows.first { $0.title == "Dockiko" }?.contentView), index == 1 || index == 6 { print("page \(tab) is \(Int(page.documentView?.frame.height ?? 0)) points high, the window shows \(Int(page.frame.height))") }
@@ -94,10 +99,10 @@ enum SmoothTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { part(0) }
     }
 
-    /// Types in the first number of My Dock › Appearance (the size of the icons), in the real window, without keys or mouse.
+    /// Types in the first number of My Dock › Icons (the size of the icons), in the real window, without keys or mouse.
     private static func typeNumbers() {
         let settings = AppSettings.shared, state = ViewState.shared
-        state.show(.myDock, at: "looks")
+        state.show(.myDock, .icons)
         settings.change { $0.myDock.iconSize = 48 }
         func fields(_ view: NSView?) -> [NSTextField] { view.map { ($0 as? NSTextField).map { [$0] } ?? $0.subviews.flatMap { fields($0) } } ?? [] }
         let tries: [(String, Double)] = [("60", 60), ("5000", 96), ("abc", 96), ("41,4", 41)]

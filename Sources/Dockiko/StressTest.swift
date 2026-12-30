@@ -10,6 +10,60 @@ enum StressTest {
         return result == KERN_SUCCESS ? Int(info.resident_size) / 1_048_576 : 0
     }
 
+    /// `--find-test`: goes to every place of "Search the settings" in the real window, and looks whether something lights up.
+    static func findEverything() {
+        guard AppInfo.isTest else { print("find test needs DOCKIKO_HOME"); exit(2) }
+        AppSettings.shared.change { $0.knowsBasics = true }
+        AppDelegate.shared?.openWindow(tab: .settings)
+        let places = SettingsPlace.all
+        var dark: [String] = []
+        func next(_ n: Int) {
+            guard n < places.count else {
+                clickTheDock()
+                print("found \(places.count - dark.count) of \(places.count), nothing lit up for: \(dark)")
+                exit(dark.isEmpty ? 0 : 1)
+            }
+            let place = places[n]
+            Found.shared.seen = []
+            ViewState.shared.show(place)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                let lit = place.id == "profiles" ? ViewState.shared.showsProfiles : !Found.shared.seen.isEmpty
+                ViewState.shared.showsProfiles = false
+                if !lit { dark.append(place.id) }
+                next(n + 1)
+            }
+        }
+        next(0)
+    }
+
+    /// A click made inside the program itself (never the real mouse) on the Dock at the top of the window.
+    private static func clickTheDock() {
+        let state = ViewState.shared, settings = AppSettings.shared
+        state.show(.myDock, .apps)
+        guard let window = NSApp.windows.first(where: { $0.title == "Dockiko" }) else { return }
+        window.setContentSize(NSSize(width: 920, height: 680))
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        func click(_ x: Double, fromTop y: Double) -> AppSection {
+            wait(0.5)
+            let at = NSPoint(x: x, y: window.frame.height - y)
+            // Straight to the view: a window that is not in front keeps the first click to itself.
+            let view = window.contentView?.hitTest(at)
+            if let button = view as? NSButton { button.performClick(nil); wait(0.4); return state.section }
+            for (kind, send) in [(NSEvent.EventType.leftMouseDown, { view?.mouseDown(with: $0) }), (.leftMouseUp, { view?.mouseUp(with: $0) })] as [(NSEvent.EventType, (NSEvent) -> Void)] {
+                if let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { send(event) }
+            }
+            wait(0.4)
+            return state.section
+        }
+        settings.change { $0.myDock.entries = [.app("/System/Applications/Mail.app")]; $0.myDock.iconSize = 48 }
+        print("click on an icon: \(click(460, fromTop: 139)), on the bar beside it: \(click(460 + 21, fromTop: 139))")
+        let theme = settings.values.myDock.theme
+        settings.change { $0.myDock.theme = theme == .night ? .sun : .night }
+        _ = click(60, fromTop: 87)
+        print("click on Undo: \(settings.values.myDock.theme == theme ? "undone" : "NOTHING HAPPENED: \(settings.canUndo) \(String(describing: window.contentView?.hitTest(NSPoint(x: 60, y: window.frame.height - 87))))")")
+    }
+
     static func run() {
         guard AppInfo.isTest else { print("stress test needs DOCKIKO_HOME"); exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0)
@@ -33,7 +87,7 @@ enum StressTest {
         repeatStep("hide by itself on and off", 50) { n in settings.change { $0.myDock.isOn = true; $0.myDock.autoHides = n % 2 == 0 } }
         repeatStep("open effects", 100) { n in
             settings.change { $0.myDock.openEffect = OpenEffect.allCases[n % OpenEffect.allCases.count] }
-            MyDock.shared.showOpenEffect()
+            if let first = MyDock.shared.tiles.first(where: { $0.path != nil }) { MyDock.shared.play(settings.values.myDock.openEffect, on: first.id) }
         }
         repeatStep("slide away and back", 60) { n in MyDock.shared.setTucked(n % 2 == 0) }
         repeatStep("remove match and find it again", 20) { n in n % 2 == 0 ? MyDock.shared.removeMatch() : MyDock.shared.findMatch() }
@@ -66,7 +120,6 @@ enum StressTest {
         }
         repeatStep("movements", 60) { n in
             settings.change { $0.myDock.movement.curve = MoveCurve.allCases[n % MoveCurve.allCases.count]; $0.myDock.movement.side = MoveSide.allCases[n % 3]; $0.myDock.movement.duration = 0.05 + Double(n % 5) / 4 }
-            MyDock.shared.showMovement()
         }
         repeatStep("mouse over the icons 300 times", 300) { n in
             let tiles = MyDock.shared.tiles
@@ -119,6 +172,17 @@ enum StressTest {
             Backups.makeIfNeeded(from: settings.file, now: Date().addingTimeInterval(Double(n) * 86_400))
         }
         repeatStep("search the settings 100 times", 100) { n in _ = SettingsPlace.find(["prul", "golf", "hart", "", "a", String(repeating: "x", count: 500)][n % 6]) }
+        repeatStep("the parts of the page My Dock 60 times", 60) { n in
+            if n == 0 { AppDelegate.shared?.openWindow(tab: .myDock) }
+            ViewState.shared.show(.myDock, AppTab.myDock.sections[n % 6])
+        }
+        repeatStep("choices under the mouse 200 times", 200) { n in
+            let hover = HoverEffect.allCases[n % HoverEffect.allCases.count], open = OpenEffect.allCases[n % OpenEffect.allCases.count]
+            if n % 2 == 0 { Trying.shared.enter(.init(id: "mouse \(hover.rawValue)", text: "", show: .mouse) { $0.underMouse = hover }) }
+            else { Trying.shared.enter(.init(id: "open \(open.rawValue)", text: "", show: .open) { $0.openEffect = open }) }
+            if n == 199 { Trying.shared.leave(Trying.shared.offer?.id ?? "") }
+        }
+        repeatStep("undo and redo 200 times", 200) { n in n % 5 < 3 ? settings.undo() : settings.redo() }
         repeatStep("200 apps in My Dock", 1) { _ in
             let apps = AppIndex.read().prefix(200).map(\.path)
             settings.change { $0.myDock.isOn = true; $0.myDock.entries = apps.map(DockEntry.app) }

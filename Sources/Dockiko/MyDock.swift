@@ -621,24 +621,6 @@ final class MyDock: ObservableObject {
     /// Pictures for the GitHub page (`--hover`): the icon stays "under the mouse" wherever the real mouse is.
     var pinsHover = false
     #endif
-    /// "Show me": the icons move as if the mouse goes over them.
-    private var isShowing = false
-
-    func showMovement() {
-        guard options.isOn, !isShowing, !isCalm else { return }
-        isShowing = true
-        setTucked(false)
-        hoverScreen = screensInUse.first.map { Self.panelKey($0, index: 0) } ?? ""
-        let wait = max(0.35, min(options.movement.hasTime ? options.movement.duration : 0.35, 1.2))
-        let shown = tiles.filter { $0.entry?.space == nil }.prefix(3).map(\.id)
-        func step(_ n: Int) {
-            guard n < shown.count else { hovered = nil; isShowing = false; return }
-            hovered = shown[n]
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { step(n + 1) }
-        }
-        step(0)
-    }
-
     /// While a name shows, a few times a second: is the mouse still over My Dock? If not, the name goes, also when
     /// the "mouse left" message never came.
     private func watchHover() {
@@ -648,7 +630,6 @@ final class MyDock: ObservableObject {
             #if DEBUG
             if self.pinsHover { return }
             #endif
-            if self.isShowing { return }
             let mouse = NSEvent.mouseLocation
             if !self.panels.values.contains(where: { $0.frame.contains(mouse) }) { self.hovered = nil }
         }
@@ -770,7 +751,7 @@ final class MyDock: ObservableObject {
                 if let old = new.oldAutohideBefore { before.autohide = old }
                 // Left hidden by an earlier Dockiko that could not put it back: then "before" is the normal wait.
                 if before.isForMyDock { before = RealHiding(autohide: false, delay: nil) }
-                DispatchQueue.main.async { self.settings.change { $0.myDock.realHidingBefore = before; $0.myDock.oldAutohideBefore = nil } }
+                DispatchQueue.main.async { self.settings.changeQuietly { $0.myDock.realHidingBefore = before; $0.myDock.oldAutohideBefore = nil } }
             }
             // Hiding kept by an older version did not know about windows made small: then that stays as it is.
             changeRealDock(new.realHidingBefore?.keepsMinimize == false ? RealHiding(autohide: true, delay: 1000) : .forMyDock)
@@ -779,7 +760,7 @@ final class MyDock: ObservableObject {
             let before = new.realHidingBefore ?? RealHiding(autohide: new.oldAutohideBefore ?? false,
                                                             delay: AppInfo.isTest ? nil : real.hiding.delay.flatMap { $0 < 100 ? $0 : nil })
             changeRealDock(before)
-            DispatchQueue.main.async { self.settings.change { $0.myDock.oldAutohideBefore = nil; $0.myDock.realHidingBefore = nil } }
+            DispatchQueue.main.async { self.settings.changeQuietly { $0.myDock.oldAutohideBefore = nil; $0.myDock.realHidingBefore = nil } }
         } else if pendingWish?.isForMyDock == true {
             // Hiding is no longer wanted. A wish to bring the real Dock back stays: clearing "before" above
             // comes here too, and must never cancel the way back.
@@ -1153,24 +1134,8 @@ final class MyDock: ObservableObject {
     func play(_ effect: OpenEffect, on id: String) {
         if effect.moves && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
         if isCalm { return }
-        let steps: [(TileMotion, Animation, Double)]
-        let rest = TileMotion()
-        switch effect {
-        case .none: return
-        case .bounce:
-            steps = [(TileMotion(lift: 0.45), .easeOut(duration: 0.18), 0.18), (rest, .easeIn(duration: 0.18), 0.18),
-                     (TileMotion(lift: 0.28), .easeOut(duration: 0.15), 0.15), (rest, .easeIn(duration: 0.15), 0.15),
-                     (TileMotion(lift: 0.12), .easeOut(duration: 0.1), 0.1), (rest, .easeIn(duration: 0.1), 0.1)]
-        case .hop:
-            steps = [(TileMotion(lift: 0.9), .easeOut(duration: 0.24), 0.24), (rest, .interpolatingSpring(stiffness: 220, damping: 10), 0.6)]
-        case .pop:
-            steps = [(TileMotion(scale: 1.4), .easeOut(duration: 0.14), 0.14), (rest, .interpolatingSpring(stiffness: 280, damping: 8), 0.6)]
-        case .wiggle:
-            steps = [-12.0, 12, -9, 9, -5, 5, 0].map { (TileMotion(angle: $0), .easeInOut(duration: 0.07), 0.07) }
-        case .glow:
-            steps = [(TileMotion(glow: 1), .easeOut(duration: 0.25), 0.25), (TileMotion(glow: 0.25), .easeIn(duration: 0.35), 0.35),
-                     (TileMotion(glow: 1), .easeOut(duration: 0.25), 0.25), (rest, .easeIn(duration: 0.5), 0.5)]
-        }
+        let steps = effect.steps, rest = TileMotion()
+        guard !steps.isEmpty else { return }
         motionTurn += 1
         let turn = motionTurn
         motion = rest
@@ -1183,12 +1148,6 @@ final class MyDock: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { step(index + 1) }
         }
         step(0)
-    }
-
-    /// Shows the chosen open effect on the first app of My Dock.
-    func showOpenEffect() {
-        guard let first = tiles.first(where: { $0.path != nil }) else { return }
-        play(options.openEffect, on: first.id)
     }
 
     /// The apps of a folder as a menu, at the mouse.
@@ -1208,7 +1167,7 @@ final class MyDock: ObservableObject {
             menu.addItem(item)
         }
         menu.addItem(.separator())
-        menu.addItem(MenuAction.item(L("Change folder…")) { AppDelegate.shared?.openWindow(tab: .myDock); ViewState.shared.section = .apps })
+        menu.addItem(MenuAction.item(L("Change folder…")) { AppDelegate.shared?.openWindow(tab: .myDock); ViewState.shared.show(.myDock, .apps) })
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
@@ -1225,7 +1184,7 @@ final class MyDock: ObservableObject {
         let my = options, real = RealDock.shared
         let both = on && my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge
         settings.change { $0.myDock.autoHides = on; if both { $0.myDock.hidesRealDock = true } }
-        if both { ViewState.shared.message = L("Your real Dock now stays away too, or both would come up at the edge together. Press ⌥⌘D to show it.") }
+        if both { ViewState.shared.message = L("The Dock of macOS now stays away too, or both would come up at the edge together. Press ⌥⌘D to show it.") }
     }
 
     /// Adds room between apps at the end; drag it to its place on the page My Dock.

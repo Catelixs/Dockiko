@@ -20,7 +20,7 @@ struct MainView: View {
                 WelcomeBar(settings: settings)
             } else {
                 switch state.tab {
-                case .myDock: MyDockStage(settings: settings)
+                case .myDock: MyDockStage(settings: settings, state: state)
                 case .realDock: RealDockStage(dock: RealDock.shared)
                 default: EmptyView()
                 }
@@ -29,7 +29,7 @@ struct MainView: View {
                     // The list of apps fills the window and scrolls by itself.
                     VStack(alignment: .leading, spacing: 12) {
                         message
-                        MyDockApps(settings: settings)
+                        MyDockApps(settings: settings).modifier(FoundMark(title: L("Edit My Dock")))
                     }
                     .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 18)
                     .frame(maxWidth: 980, maxHeight: .infinity, alignment: .top)
@@ -38,9 +38,11 @@ struct MainView: View {
                         switch state.tab {
                         case .myDock:
                             switch state.section {
-                            case .behaviour: MyDockBehaviour(settings: settings)
-                            case .profiles: ProfilesCard(settings: settings).id("profiles")
-                            default: MyDockAppearance(settings: settings)
+                            case .bar: BarPage(settings: settings)
+                            case .icons: IconsPage(settings: settings)
+                            case .movement: MovementPage(settings: settings)
+                            case .place: PlacePage(settings: settings)
+                            default: StylePage(settings: settings)
                             }
                         case .realDock: RealDockPage(dock: RealDock.shared, section: state.section)
                         case .search: SearchPage(settings: settings)
@@ -86,14 +88,14 @@ struct MainView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .frame(width: room.size.width, height: room.size.height)
-                .onChange(of: state.scrollTo) { target in if let target { reader.scrollTo(target, anchor: .top) } }
+                .onChange(of: state.scrollTo) { target in if let target { reader.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.1)) } }
             }
         }
     }
 
     private var topBar: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 8) {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Text("Dockiko").font(.system(size: 15, weight: .semibold)).fixedSize()
                 Text(L("Beta")).font(.system(size: 11, weight: .semibold)).fixedSize()
                     .padding(.horizontal, 7).padding(.vertical, 2)
@@ -102,11 +104,11 @@ struct MainView: View {
             HStack(spacing: 2) {
                 ForEach(AppTab.allCases) { tab in
                     let on = state.tab == tab
-                    Button { state.show(tab, at: nil) } label: {
+                    Button { state.show(tab) } label: {
                         Label(tab.title, systemImage: tab.symbol).labelStyle(.titleAndIcon)
                             .font(.system(size: 13, weight: on ? .semibold : .regular))
                             .lineLimit(1).fixedSize()
-                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .padding(.horizontal, 9).padding(.vertical, 6)
                             .background(Capsule().fill(Color.primary.opacity(on ? 0.12 : 0)))
                             .contentShape(Capsule())
                     }
@@ -116,7 +118,7 @@ struct MainView: View {
             }
             .padding(3)
             .background(Capsule().fill(Color.primary.opacity(0.05)))
-            Spacer()
+            Spacer(minLength: 0)
             SettingsSearchField(state: state, text: $searchText)
         }
         .padding(.leading, 84).padding(.trailing, 20).frame(height: 52)
@@ -125,27 +127,15 @@ struct MainView: View {
 
 // MARK: - Building blocks
 
-/// An invisible spot that "Search the settings" can scroll to.
-struct Anchor: View {
-    let id: String
-    var body: some View { Color.clear.frame(height: 0).id(id) }
-}
-
-/// Puts one part of the settings back as it was at the first start, after asking.
+/// Puts one part of the settings back as it was at the first start. No question first: one click undoes it.
 struct ResetButton: View {
     let action: () -> Void
 
     var body: some View {
         HStack {
             Spacer()
-            Button(L("Put this part back")) {
-                let alert = NSAlert()
-                alert.messageText = L("Put this part back as it was at the start?")
-                alert.informativeText = L("Only the settings in this part change. Your apps, profiles and looks stay.")
-                alert.addButton(withTitle: L("Put back"))
-                alert.addButton(withTitle: L("Cancel"))
-                if alert.runModal() == .alertFirstButtonReturn { action() }
-            }
+            Button(L("Put this part back"), action: action)
+                .help(L("Only the settings in this part change. Your apps, profiles and looks stay."))
             .controlSize(.small)
         }
     }
@@ -170,6 +160,7 @@ struct Card<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.background.opacity(0.72)))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .modifier(FoundMark(title: title, corner: 18))
     }
 }
 
@@ -224,17 +215,20 @@ struct InfoButton: View {
 /// One setting on one line: its name at the left, what you choose at the right.
 struct ControlRow<Content: View>: View {
     let title: String
+    var symbol: String?
     var help: String?
     @ViewBuilder var content: Content
 
     var body: some View {
         HStack(spacing: 8) {
+            if let symbol { Image(systemName: symbol).foregroundColor(.secondary).frame(width: 20).accessibilityHidden(true) }
             Text(title)
             if let help { InfoButton(text: help) }
             Spacer(minLength: 12)
             content
         }
         .frame(minHeight: 24)
+        .modifier(FoundMark(title: title))
     }
 }
 
@@ -254,15 +248,16 @@ struct PickerRow<Value: Hashable, Options: View>: View {
 
 struct SwitchRow: View {
     let title: String
+    var symbol: String?
     var help: String?
     @Binding var isOn: Bool
 
-    init(_ title: String, help: String? = nil, _ isOn: Binding<Bool>) {
-        (self.title, self.help, self._isOn) = (title, help, isOn)
+    init(_ title: String, symbol: String? = nil, help: String? = nil, _ isOn: Binding<Bool>) {
+        (self.title, self.symbol, self.help, self._isOn) = (title, symbol, help, isOn)
     }
 
     var body: some View {
-        ControlRow(title: title, help: help) {
+        ControlRow(title: title, symbol: symbol, help: help) {
             Toggle(title, isOn: $isOn).toggleStyle(.switch).labelsHidden().controlSize(.small)
         }
     }
@@ -307,7 +302,12 @@ struct NumberField: View {
             }
             // The slider moved while the field was open: the number follows.
             .onChange(of: value) { new in if isEditing { text = NumberText.show(new, decimals: decimals) } }
-            .onSubmit { use(); if focused { isEditing = true } }
+            .onSubmit {
+                use()
+                if focused { isEditing = true }
+                // The number is used now: ⌘Z takes back the setting, not the typing.
+                NSApp.keyWindow?.firstResponder?.undoManager?.removeAllActions()
+            }
             .onExitCommand { text = shown; focused = false }
             .onDisappear { use() }
             .accessibilityLabel(title)
@@ -324,6 +324,8 @@ struct NumberField: View {
 /// A slider with its number: drag it, or type it exactly.
 struct SliderRow: View {
     let title: String
+    /// A small picture of what the slider changes.
+    var symbol: String?
     var help: String?
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -344,10 +346,11 @@ struct SliderRow: View {
         let shown = range.lowerBound * factor...range.upperBound * factor
         HStack(spacing: 12) {
             HStack(spacing: 8) {
+                if let symbol { Image(systemName: symbol).foregroundColor(.secondary).frame(width: 20).accessibilityHidden(true) }
                 Text(title).lineLimit(1).minimumScaleFactor(0.85)
                 if let help { InfoButton(text: help) }
             }
-            .frame(width: 200, alignment: .leading)
+            .frame(width: 220, alignment: .leading)
             Slider(value: number, in: shown).accessibilityLabel(title)
             HStack(spacing: 4) {
                 NumberField(title: title, value: number, range: shown, decimals: decimals)
@@ -355,13 +358,14 @@ struct SliderRow: View {
             }
         }
         .frame(minHeight: 24)
+        .modifier(FoundMark(title: title))
     }
 }
 
 extension AppSettings {
     /// A binding to one setting.
     func binding<T>(_ path: WritableKeyPath<Preferences, T>) -> Binding<T> {
-        Binding(get: { self.values[keyPath: path] }, set: { new in self.change { $0[keyPath: path] = new } })
+        Binding(get: { self.values[keyPath: path] }, set: { new in self.change(path) { $0[keyPath: path] = new } })
     }
 }
 
@@ -376,7 +380,7 @@ struct Welcome: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(L("Make your Dock your own.")).font(.title2.weight(.bold))
-                Text(L("Dockiko makes the Dock and searching on your Mac your own: set up the real Dock easily, put a Dock of your own on the screen, and find anything with one shortcut."))
+                Text(L("Dockiko makes the Dock and searching on your Mac your own: set up the Dock of macOS easily, put a Dock of your own on the screen, and find anything with one shortcut."))
                     .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -404,7 +408,7 @@ struct WelcomeBar: View {
         HStack(spacing: 10) {
             Text(L("Ready? You can change all of this later.")).font(.callout)
             Spacer()
-            Button(L("Done")) { settings.change { $0.knowsBasics = true } }.keyboardShortcut(.defaultAction)
+            Button(L("Done")) { settings.changeQuietly { $0.knowsBasics = true } }.keyboardShortcut(.defaultAction)
         }
         .padding(.horizontal, 24).padding(.vertical, 12)
         .background(.regularMaterial)
@@ -453,42 +457,19 @@ struct SectionBar: View {
     }
 }
 
-/// Always in sight while you change something: your Dock, and what belongs to it at the right.
-struct Stage<Picture: View, Side: View>: View {
-    @ViewBuilder var picture: Picture
-    @ViewBuilder var side: Side
-
-    var body: some View {
-        picture.frame(maxWidth: .infinity).frame(height: 112)
-            .padding(.horizontal, 24).padding(.vertical, 8)
-            .overlay(alignment: .topTrailing) { side.padding(.trailing, 24).padding(.top, 10) }
-            .background(Color.primary.opacity(0.04))
-            .overlay(alignment: .bottom) { Divider().opacity(0.5) }
-    }
-}
-
-struct MyDockStage: View {
-    @ObservedObject var settings: AppSettings
-
-    var body: some View {
-        Stage {
-            DockEditorPreview(settings: settings).padding(.top, 18)
-        } side: {
-            Toggle(L("My Dock"), isOn: settings.showsMyDock).toggleStyle(.switch)
-        }
-    }
-}
-
 struct RealDockStage: View {
     @ObservedObject var dock: RealDock
 
     var body: some View {
         Stage {
             DockPreview(values: dock.draft).frame(width: 200)
+        } leading: {
+            EmptyView()
         } side: {
             Button(L("Back to my old Dock…")) { if AppDelegate.confirmRestore() { AppDelegate.restoreOldDock() } }
                 .disabled(dock.backupDate == nil || dock.isBusy)
                 .help(dock.backupDate == nil ? L("Dockiko keeps a copy of your Dock before its first change.") : "")
+                .modifier(FoundMark(title: L("Back to my old Dock"), corner: 6))
         }
     }
 }
@@ -504,7 +485,7 @@ struct RealDockPage: View {
         if let message = dock.message { Banner(text: message) { dock.message = nil } }
         if settings.values.myDock.isOn && settings.values.myDock.hidesRealDock {
             Hint(text: L("My Dock takes the place of this Dock now, so it stays hidden. Press ⌥⌘D to show it, and again to hide it."),
-                 button: L("Show the real Dock again")) { settings.change { $0.myDock.hidesRealDock = false } }
+                 button: L("Show the Dock of macOS again")) { settings.change { $0.myDock.hidesRealDock = false } }
         }
         switch section {
         case .hiding: hiding
@@ -536,26 +517,22 @@ struct RealDockPage: View {
             if dock.canUndoChoice { Button(L("Put back")) { dock.undoChoice() } }
         }
         .disabled(dock.isBusy || dock.myDockHides)
-        .id("choices")
         Card {
-            SliderRow(title: L("Size of the icons"), value: $dock.draft.size, range: RealDockValues.sizes, unit: "pt")
-            SwitchRow(L("Make icons bigger under the mouse"), help: L("Called magnification. The icon under your mouse grows."), $dock.draft.magnifies)
+            SliderRow(title: L("Size of the icons"), symbol: "arrow.up.left.and.arrow.down.right", value: $dock.draft.size, range: RealDockValues.sizes, unit: "pt")
+            SwitchRow(L("Make icons bigger under the mouse"), symbol: "cursorarrow.rays", help: L("Called magnification. The icon under your mouse grows."), $dock.draft.magnifies)
             if dock.draft.magnifies {
-                SliderRow(title: L("How big"), value: $dock.draft.magnifiedSize, range: RealDockValues.sizes, unit: "pt")
-            }
-            PickerRow(title: L("Place on the screen"), selection: $dock.draft.edge) {
-                ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
+                SliderRow(title: L("How big"), symbol: "plus.magnifyingglass", value: $dock.draft.magnifiedSize, range: RealDockValues.sizes, unit: "pt")
             }
         }
-        .id("size")
+        Card(title: L("Place on the screen")) { EdgeTiles(edge: $dock.draft.edge, id: "real edge") }
     }
 
     private var hiding: some View {
         Card {
             SwitchRow(L("Hide the Dock by itself"), help: L("The Dock goes away, and comes back when you move the mouse to the edge."), $dock.draft.autohide)
             if dock.draft.autohide {
-                SliderRow(title: L("Wait before it comes up"), value: $dock.draft.hideDelay, range: 0...2, unit: "s", decimals: 1)
-                SliderRow(title: L("Speed of sliding in and out"), help: L("How long the sliding takes: 1 is normal, 0 is at once, 2 is twice as slow."), value: $dock.draft.hideDuration, range: 0...2, unit: "×", decimals: 1)
+                SliderRow(title: L("Wait before it comes up"), symbol: "hourglass", value: $dock.draft.hideDelay, range: 0...2, unit: "s", decimals: 1)
+                SliderRow(title: L("Speed of sliding in and out"), symbol: "timer", help: L("How long the sliding takes: 1 is normal, 0 is at once, 2 is twice as slow."), value: $dock.draft.hideDuration, range: 0...2, unit: "×", decimals: 1)
                 HStack {
                     Button(L("Quick and snappy")) { (dock.draft.hideDelay, dock.draft.hideDuration) = (0, 0.3) }
                     Button(L("Like macOS")) { (dock.draft.hideDelay, dock.draft.hideDuration) = (0.5, 1) }
@@ -563,7 +540,6 @@ struct RealDockPage: View {
             }
         }
         .disabled(dock.myDockHides)
-        .id("hiding")
     }
 
     @ViewBuilder private var windows: some View {
@@ -578,7 +554,6 @@ struct RealDockPage: View {
                 ForEach(MinimizeEffect.allCases) { Text($0.title).tag($0) }
             }
         }
-        .id("windows")
         Card(title: L("Empty spaces"), subtitle: L("Room between apps, to make groups. A new space comes at the end of your apps; drag it to the right place in the Dock.")) {
             HStack {
                 Group {
@@ -592,7 +567,6 @@ struct RealDockPage: View {
             }
             .disabled(dock.isBusy)
         }
-        .id("spaces")
     }
 }
 
@@ -636,106 +610,6 @@ struct DockPreview: View {
 
 // MARK: - My Dock
 
-/// What My Dock looks like right now, while you change it: the theme and the apps and folders in their order.
-struct DockEditorPreview: View {
-    @ObservedObject var settings: AppSettings
-    /// Other entries to show, such as the result of "Tidy up"; nil: My Dock as it is.
-    var entries: [DockEntry]?
-
-    var body: some View {
-        if entries == nil {
-            // As big as in My Dock, in proportion; smaller when there are more apps than fit here.
-            GeometryReader { geo in
-                let my = settings.values.myDock
-                let side = min(my.iconSize * 0.72, geo.size.width / units, geo.size.height / (my.showsNames ? 1.9 : 1.45))
-                Group { if side < 12 { bar(12) } else { row(side) } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .accessibilityHidden(true)
-        } else {
-            // The result of "Tidy up" gets smaller until all of it fits, so nothing falls off without a sign.
-            ViewThatFits(in: .horizontal) {
-                ForEach([34.0, 28, 22, 17, 13], id: \.self) { row($0) }
-                VStack(spacing: 2) {
-                    bar(17)
-                    Text(L("Scroll sideways to see the rest.")).font(.caption).foregroundColor(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 62)
-            .accessibilityHidden(true)
-        }
-    }
-
-    /// How long the bar is, counted in icons.
-    private var units: Double {
-        let my = settings.values.myDock
-        return max(1, my.entries.reduce(0.6) { sum, entry in
-            let long: Double
-            switch entry.space {
-            case .space: long = 0.5
-            case .line: long = 0.12
-            case .label: long = MyDock.labelWidth(entry.name, size: 48) / 48
-            case nil: long = 1
-            }
-            return sum + long + my.spacing
-        })
-    }
-
-    private func bar(_ side: Double) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) { row(side) }
-            .frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
-    }
-
-    private func row(_ side: Double) -> some View {
-        let scale = side / 34
-        let my = settings.values.myDock
-        let dark = DockBackground.isDark(my.theme)
-        let shown = entries ?? my.entries
-        let open = Set(OpenApps.list.compactMap(\.path))
-        return HStack(alignment: .top, spacing: side * my.spacing) {
-            ForEach(shown) { entry in
-                Group {
-                    if entry.isTrash {
-                        TrashIcon()
-                    } else if let place = entry.place {
-                        AppIcon(path: place).opacity(Places.isFolder(place) ? 1 : 0.35)
-                    } else if let space = entry.space {
-                        if space == .label { Text(entry.name).font(.system(size: max(10 * scale, 7), weight: .semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7)) }
-                        else if space == .line { Rectangle().fill((dark ? Color.white : Color.black).opacity(0.3)).frame(width: max(2 * scale, 1), height: 24 * scale) }
-                        else { Color.clear }
-                    } else if let path = entry.path {
-                        AppIcon(path: path).opacity(Apps.exists(path) ? 1 : 0.35)
-                    } else {
-                        FolderIcon(entry: entry, side: side, dark: dark)
-                    }
-                }
-                .frame(width: entry.space == nil ? side : entry.space == .line ? 4 * scale : entry.space == .label ? nil : side / 2, height: side)
-                .help(entry.title)
-                .overlay(alignment: .bottom) {
-                    if let path = entry.path, open.contains(path) {
-                        RunningMark(style: my.dots, size: side, edge: .bottom, dark: dark, accent: Color(hex: my.accent))
-                            .fixedSize().frame(width: 0, height: 0).offset(y: my.dots.middle(size: side, names: my.showsNames))
-                    }
-                }
-                .padding(.bottom, my.showsNames ? my.dots.nameGap(size: side) + max(6, side * 0.2) + 3 : 0)
-                .overlay(alignment: .bottom) {
-                    if my.showsNames && entry.space == nil {
-                        Text(entry.title).font(.system(size: max(6, side * 0.2), weight: .medium)).lineLimit(1)
-                            .foregroundColor(dark ? .white : .black.opacity(0.8)).frame(width: side * (1 + my.spacing) - 1)
-                    }
-                }
-            }
-            if shown.isEmpty {
-                Text(entries == nil ? L("Empty: add apps.") : L("Empty: tick something to keep.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
-            }
-        }
-        .padding(.horizontal, side * 0.25).padding(.top, side * 0.16).padding(.bottom, my.showsNames ? side * 0.16 : my.dots.room(size: side))
-        .background(MyDockBackground(my: my, corner: min(side * 0.38 * my.roundness, side * 0.68)))
-        .padding(.vertical, 4)
-    }
-}
-
 /// The apps you have open now that are not in My Dock yet: one click puts them in.
 struct OpenNowRow: View {
     let entries: [DockEntry]
@@ -777,7 +651,7 @@ struct PutBackHints: View {
     @ObservedObject private var myDock = MyDock.shared
 
     var body: some View {
-        if let removed = myDock.lastRemoved {
+        if let removed = myDock.lastRemoved, !myDock.options.entries.contains(where: { $0.id == removed.entry.id }) {
             Hint(text: L("“%@” was removed from My Dock.", removed.entry.title), button: L("Put back")) { myDock.undoRemove() }
         }
         if myDock.canUndoTidy {
@@ -793,251 +667,9 @@ struct SameEdgeHint: View {
     var body: some View {
         let my = settings.values.myDock
         if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
-            Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
-                 button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
+            Hint(text: L("The Dock of macOS also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
+                 button: L("Hide the Dock of macOS")) { settings.change { $0.myDock.hidesRealDock = true } }
         }
-    }
-}
-
-/// My Dock › Appearance: a look with one click, and every number to drag or to type.
-struct MyDockAppearance: View {
-    @ObservedObject var settings: AppSettings
-    @ObservedObject private var state = ViewState.shared
-    #if DEBUG
-    /// Screenshots of a test copy: `--more` opens it.
-    @Local private var showsMore = CommandLine.arguments.contains("--more")
-    #else
-    @Local private var showsMore = false
-    #endif
-
-    private static func hex(_ colour: Color) -> UInt32? {
-        guard let rgb = NSColor(colour).usingColorSpace(.sRGB) else { return nil }
-        return UInt32((rgb.redComponent * 255).rounded()) << 16 | UInt32((rgb.greenComponent * 255).rounded()) << 8 | UInt32((rgb.blueComponent * 255).rounded())
-    }
-
-    /// One of the two own colours, as a colour well can change it.
-    private func ownColour(_ key: WritableKeyPath<MatchedLook, UInt32>) -> Binding<Color> {
-        Binding(get: { Color(hex: settings.values.myDock.own[keyPath: key]) }, set: { colour in
-            guard let hex = Self.hex(colour) else { return }
-            settings.change { prefs in
-                var look = prefs.myDock.own
-                look[keyPath: key] = hex
-                prefs.myDock.own = .own(top: look.top, bottom: look.bottom)
-            }
-        })
-    }
-
-    private var borderColour: Binding<Color> {
-        Binding(get: { Color(hex: settings.values.myDock.borderColour ?? 0xFFFFFF) }, set: { colour in
-            if let hex = Self.hex(colour) { settings.change { $0.myDock.borderColour = hex } }
-        })
-    }
-
-    private var glassTint: Binding<Color> {
-        Binding(get: { Color(hex: settings.values.myDock.glassTint ?? 0xFFFFFF) }, set: { colour in
-            if let hex = Self.hex(colour) { settings.change { $0.myDock.glassTint = hex } }
-        })
-    }
-
-    var body: some View {
-        let my = settings.values.myDock
-        Card {
-            LooksGrid(settings: settings)
-            Divider()
-            theme(my)
-        }
-        .id("looks")
-        Card {
-            SliderRow(title: L("Size of the icons"), value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, unit: "pt")
-            SliderRow(title: L("Round corners"), value: settings.binding(\.myDock.roundness), range: MyDockSettings.roundnesses, unit: "%", factor: 100)
-            SliderRow(title: L("Room between the icons"), value: settings.binding(\.myDock.spacing), range: MyDockSettings.spacings, unit: "%", factor: 100)
-            SliderRow(title: L("See-through"), value: Binding(get: { 1 - my.opacity }, set: { new in settings.change { $0.myDock.opacity = 1 - new } }),
-                      range: (1 - MyDockSettings.opacities.upperBound)...(1 - MyDockSettings.opacities.lowerBound), unit: "%", factor: 100)
-            MarkRow(settings: settings)
-            SwitchRow(L("Names under the icons"), settings.binding(\.myDock.showsNames))
-            Divider()
-            DisclosureGroup(isExpanded: $showsMore) {
-                VStack(spacing: 12) {
-                    SliderRow(title: L("Edge"), value: settings.binding(\.myDock.border), range: MyDockSettings.borders, unit: "pt", decimals: 1)
-                    if my.border > 0 {
-                        ControlRow(title: L("Colour of the edge")) {
-                            if my.borderColour != nil { Button(L("Like the theme")) { settings.change { $0.myDock.borderColour = nil } } }
-                            ColorPicker(L("Colour of the edge"), selection: borderColour, supportsOpacity: false).labelsHidden()
-                        }
-                    }
-                    SliderRow(title: L("Shadow"), value: settings.binding(\.myDock.shadow), range: MyDockSettings.shadows, unit: "%", factor: 100)
-                    SwitchRow(L("Blur what is behind it"), help: L("Seen where My Dock is see-through, and in the themes Glass and Wallpaper."), settings.binding(\.myDock.blur))
-                }
-                .padding(.top, 12)
-            } label: {
-                Text(L("More to change"))
-            }
-            // "Search the settings" brings you here: then it opens.
-            .onChange(of: state.scrollTo) { target in if target == "more" { showsMore = true } }
-            .id("more")
-            ResetButton {
-                settings.change { prefs in
-                    let d = MyDockSettings()
-                    DockLook.mac.apply(to: &prefs.myDock)
-                    (prefs.myDock.own, prefs.myDock.followsWallpaper) = (d.own, d.followsWallpaper)
-                    (prefs.myDock.iconSize, prefs.myDock.showsNames) = (d.iconSize, d.showsNames)
-                }
-            }
-        }
-        .id("shape")
-        CoffeeNote(dutch: settings.isDutch).frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder private func theme(_ my: MyDockSettings) -> some View {
-        ControlRow(title: L("Theme"), help: L("The search bar gets the same theme.") + " " + L("Find match looks at the colours of your wallpaper, also a Velieko wallpaper, and makes a theme for My Dock and the search bar. Every click shows another idea.")) {
-            if my.match != nil {
-                Button { MyDock.shared.removeMatch() } label: { Image(systemName: "trash") }
-                    .help(L("The Match theme goes away. Find match makes a new one.")).accessibilityLabel(L("Remove match"))
-            }
-            Button { MyDock.shared.findMatch() } label: { Label(L("Find match"), systemImage: "sparkle.magnifyingglass") }
-                .help(L("Colours from your wallpaper. Click again for another idea."))
-            Picker(L("Theme"), selection: settings.binding(\.myDock.theme)) {
-                ForEach(DockTheme.allCases.filter { $0 != .match || my.match != nil }) { Text($0.title).tag($0) }
-            }
-            .labelsHidden().frame(width: 220)
-        }
-        .id("theme")
-        if my.theme == .glass && DockGlass.isPossible {
-            PickerRow(title: L("Kind of glass"), help: L("Glass of macOS is the glass the Mac itself uses. Older versions of macOS show the soft blur."), selection: settings.binding(\.myDock.glass)) {
-                ForEach(DockGlass.allCases) { Text($0.title).tag($0) }
-            }
-            if my.glass != .blur {
-                ControlRow(title: L("Colour in the glass")) {
-                    if my.glassTint != nil { Button(L("No colour")) { settings.change { $0.myDock.glassTint = nil } } }
-                    ColorPicker(L("Colour in the glass"), selection: glassTint, supportsOpacity: false).labelsHidden()
-                }
-            }
-        }
-        if my.theme == .own {
-            ControlRow(title: L("Your own colours")) {
-                if let match = my.match {
-                    Button(L("Start from the match")) { settings.change { $0.myDock.own = .own(top: match.top, bottom: match.bottom) } }
-                        .help(L("Takes the colours of Find match, so you can change them a little."))
-                }
-                ColorPicker(L("Top"), selection: ownColour(\.top), supportsOpacity: false)
-                ColorPicker(L("Bottom"), selection: ownColour(\.bottom), supportsOpacity: false)
-            }
-        }
-        if my.theme == .match { SwitchRow(L("Change along with the wallpaper"), settings.binding(\.myDock.followsWallpaper)) }
-    }
-}
-
-/// The mark under open apps, or a picture of your own.
-struct MarkRow: View {
-    @ObservedObject var settings: AppSettings
-    @ObservedObject private var own = OwnMark.shared
-
-    var body: some View {
-        let dots = settings.values.myDock.dots
-        ControlRow(title: L("Under open apps"), help: L("Your own can be a picture or a GIF. Dockiko makes it small and cuts off the empty edge, so it fits; the file itself stays as it is.")) {
-            Button(own.exists ? L("Another picture…") : L("Your own…")) { OwnMark.choose() }
-            Picker(L("Under open apps"), selection: settings.binding(\.myDock.dots)) {
-                ForEach(DotStyle.allCases.filter { $0 != .own || own.exists || dots == .own }) { Text($0.title).tag($0) }
-            }
-            .labelsHidden().frame(width: 220)
-        }
-    }
-}
-
-/// How My Dock moves: a shape, where it shows, and how long it takes.
-struct MovementCard: View {
-    @ObservedObject var settings: AppSettings
-
-    var body: some View {
-        let my = settings.values.myDock
-        Card {
-            ControlRow(title: L("Movement"), help: L("How icons move under the mouse, and how My Dock slides away and comes back.")) {
-                Button(L("Show me")) { MyDock.shared.showMovement() }
-                    .disabled(!my.isOn || !my.magnifies || settings.values.calm)
-                    .help(my.isOn ? L("Moves the first icons of My Dock.") : L("Turn on My Dock to see it."))
-                if my.movement.hasTime { MovementPicture(movement: my.movement) }
-                Picker(L("Movement"), selection: settings.binding(\.myDock.movement.curve)) {
-                    ForEach(MoveCurve.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden().frame(width: 220)
-            }
-            if my.movement.hasTime {
-                PickerRow(title: L("Where it shows"), selection: settings.binding(\.myDock.movement.side)) {
-                    ForEach(MoveSide.allCases) { Text($0.title).tag($0) }
-                }
-                SliderRow(title: L("How long"), value: settings.binding(\.myDock.movement.duration), range: Movement.durations, unit: "s", decimals: 2)
-                if my.movement.curve == .ease {
-                    SliderRow(title: L("How strong"), value: settings.binding(\.myDock.movement.strength), range: Movement.strengths, decimals: 1)
-                }
-            }
-            if settings.values.calm { Text(L("Calm mode is on, so nothing moves.")).font(.caption).foregroundColor(.secondary) }
-        }
-        .id("movement")
-    }
-}
-
-/// My Dock › Behaviour: where it is, and what it does.
-struct MyDockBehaviour: View {
-    @ObservedObject var settings: AppSettings
-
-    var body: some View {
-        let my = settings.values.myDock
-        Card {
-            PickerRow(title: L("Place on the screen"), selection: settings.binding(\.myDock.edge)) {
-                ForEach(DockEdge.allCases) { Text($0.title).tag($0) }
-            }
-            if NSScreen.screens.count > 1 || my.everyScreen {
-                SwitchRow(L("On every screen"), help: L("Each screen gets its own My Dock, with the same apps and look."), settings.binding(\.myDock.everyScreen))
-                if !my.everyScreen {
-                    PickerRow(title: L("Screen"), selection: settings.binding(\.myDock.screen)) {
-                        Text(L("Main screen")).tag(String?.none)
-                        ForEach(NSScreen.screens.filter { !$0.key.isEmpty }, id: \.key) { screen in Text(screen.localizedName).tag(Optional(screen.key)) }
-                    }
-                }
-            }
-            PickerRow(title: L("Under the mouse"), help: L("What an icon does when the mouse goes over it: bigger like the real Dock, rise, a wave through its neighbours, tilt or light up."),
-                      selection: settings.binding(\.myDock.underMouse)) {
-                ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
-            }
-            ControlRow(title: L("When an app opens"), help: L("When the Mac is set to reduce motion, only Glow plays.")) {
-                Button(L("Show me")) { MyDock.shared.showOpenEffect() }
-                    .disabled(!my.isOn || my.openEffect == .none)
-                    .help(my.isOn ? L("Plays it on the first app of My Dock.") : L("Turn on My Dock to see it."))
-                Picker(L("When an app opens"), selection: settings.binding(\.myDock.openEffect)) {
-                    ForEach(OpenEffect.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden().frame(width: 220)
-            }
-        }
-        .id("look")
-        MovementCard(settings: settings)
-        Card {
-            SwitchRow(L("Hide My Dock automatically"), help: L("My Dock slides away over the edge, and comes back when you move the mouse to that edge."),
-                      Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
-            SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Windows you make small go into their app in My Dock. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
-            SameEdgeHint(settings: settings)
-            SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
-            SwitchRow(L("Lock My Dock"), help: L("Nothing is added, removed or moved by accident on My Dock itself: dropping apps and Remove are off there. Here you can still change everything."),
-                      settings.binding(\.dockLocked))
-            PickerRow(title: L("Show and hide My Dock with"), selection: settings.binding(\.myDockKey)) {
-                ForEach(MyDockKey.allCases) { Text($0.title).tag($0) }
-            }
-            if settings.values.myDockKey != .off && HotKey.myDock.isTaken {
-                Label(L("Another app already uses this shortcut. Choose another one."), systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.callout)
-            }
-            ResetButton {
-                settings.change { prefs in
-                    let d = MyDockSettings()
-                    (prefs.myDock.edge, prefs.myDock.magnifies, prefs.myDock.hover, prefs.myDock.movement) = (d.edge, d.magnifies, d.hover, d.movement)
-                    (prefs.myDock.openEffect, prefs.myDock.showsRunning, prefs.myDock.autoHides) = (d.openEffect, d.showsRunning, d.autoHides)
-                    (prefs.myDock.everyScreen, prefs.myDock.screen) = (d.everyScreen, d.screen)
-                    (prefs.myDockKey, prefs.dockLocked) = (.off, false)
-                }
-            }
-        }
-        .id("hide")
-        Text(L("Tip: right-click My Dock itself to change the look, the profile or the size without this window."))
-            .font(.caption).foregroundColor(.secondary)
     }
 }
 
@@ -1082,7 +714,6 @@ struct MyDockApps: View {
                 .help(L("A Dock file holds your apps, folders and look, to keep or to share. It holds nothing else of your Mac."))
                 .accessibilityLabel(L("More"))
         }
-        .id("edit")
         OpenNowRow(entries: my.entries)
         List {
             ForEach(my.entries) { entry in entryRow(entry) }
@@ -1150,7 +781,7 @@ struct MyDockApps: View {
     }
 
     private func rename(_ id: UUID, _ name: String) {
-        settings.change { prefs in if let i = prefs.myDock.entries.firstIndex(where: { $0.id == id }) { prefs.myDock.entries[i].name = name } }
+        settings.change(\DockEntry.name) { prefs in if let i = prefs.myDock.entries.firstIndex(where: { $0.id == id }) { prefs.myDock.entries[i].name = name } }
     }
 
     private func changeFolder(_ id: UUID, _ body: (inout [String]) -> Void) {
@@ -1159,8 +790,8 @@ struct MyDockApps: View {
 
     static func confirmStartAgain() -> Bool {
         let alert = NSAlert()
-        alert.messageText = L("Start again with the apps of the real Dock?")
-        alert.informativeText = L("My Dock gets the apps of your real Dock again. Your folders and own apps in My Dock go away; the look stays.")
+        alert.messageText = L("Start again with the apps of the Dock of macOS?")
+        alert.informativeText = L("My Dock gets the apps of the Dock of macOS again. Your folders and own apps in My Dock go away; the look stays.")
         alert.addButton(withTitle: L("Start again"))
         alert.addButton(withTitle: L("Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
@@ -1195,7 +826,6 @@ struct SearchPage: View {
 
     var body: some View {
         let s = settings.values.search
-        Anchor(id: "shortcut")
         Card {
             SwitchRow(L("Search bar"), help: L("Press %@ anywhere: find apps, files and folders, do a quick sum, or open an app of the family. In the same theme as My Dock.", s.hotKey.title), settings.binding(\.search.isOn))
             PickerRow(title: L("Open the search bar with"), selection: settings.binding(\.search.hotKey)) {
@@ -1223,20 +853,17 @@ struct SearchPage: View {
         }
         .onAppear { taken = HotKey.shared.isTaken }
         .onChange(of: s.hotKey) { _ in DispatchQueue.main.async { taken = HotKey.shared.isTaken } }
-        Anchor(id: "finds")
         Card(title: L("What it finds")) {
             SwitchRow(L("Files and folders"), help: L("In your home folder, through the index macOS already keeps. Apps, sums and quick actions are always on."), settings.binding(\.search.searchesFiles))
             Text(L("Sums: type for example 12*4+3, 20% or (5+3)/2. Return copies the answer.")).font(.caption).foregroundColor(.secondary)
             Text(L("Quick actions: type \"dock\", or the name of an app of the family such as Velieko or Curviko.")).font(.caption).foregroundColor(.secondary)
             Button(L("Forget the apps I opened lately")) { settings.change { $0.search.recent = [] } }.disabled(s.recent.isEmpty)
         }
-        Anchor(id: "spotlight")
         Card(title: L("And Spotlight itself?"), subtitle: L("macOS does not let other apps change how Spotlight looks: its colours, size and place are fixed. That is why Dockiko has a search bar of its own, with themes and Find match. In System Settings you can choose what Spotlight shows, and which folders it skips.")) {
             Button(L("Open Spotlight settings")) {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Spotlight-Settings.extension") { NSWorkspace.shared.open(url) }
             }
         }
-        Anchor(id: "commandspace")
         Card(title: L("Use ⌘ Space for Dockiko"), subtitle: L("⌘ Space belongs to Spotlight. Dockiko never changes that by itself, but you can do it in three steps:")) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L("1. Open System Settings → Keyboard → Keyboard Shortcuts → Spotlight."))
@@ -1263,7 +890,6 @@ struct SettingsPage: View {
     @Local private var loginProblem: String?
 
     var body: some View {
-        Anchor(id: "general")
         Card(title: L("General")) {
             PickerRow(title: L("Language"), selection: settings.binding(\.language)) { LanguageOptions() }
             SwitchRow(L("Open at login"), Binding(get: { login }, set: { on in
@@ -1275,7 +901,6 @@ struct SettingsPage: View {
             SwitchRow(L("Calm mode"), help: L("For older Macs: My Dock and the search bar without animations and without blur. Lighter on the Mac and its battery."),
                       settings.binding(\.calm))
         }
-        Anchor(id: "style")
         Card(title: L("App style"), subtitle: L("How this window looks: the same nine themes as the other apps of the family. Nuviko can set them all at once.")) {
             AppStylePicker(settings: settings)
             HStack {
@@ -1295,9 +920,7 @@ struct SettingsPage: View {
                 }
             }
         }
-        Anchor(id: "backups")
         BackupsCard()
-        Anchor(id: "updates")
         Card(title: L("Updates")) {
             OfflineNotice(.updates, dutch: settings.isDutch)
             SwitchRow(L("Check once a day"), help: L("Only the question \"what is the newest version?\" goes to GitHub. Nothing about you or your Mac."), settings.binding(\.checksForUpdates))
@@ -1309,7 +932,6 @@ struct SettingsPage: View {
                 if let note = updates.note { Text(note).font(.callout).foregroundColor(.secondary) }
             }
         }
-        Anchor(id: "about")
         Card(title: L("About Dockiko")) {
             Text("Dockiko \(AppInfo.version) (\(AppInfo.build)) · " + L("Beta")).font(.callout)
             Text(L("Dockiko is free and part of the Catelixs family. All source code is on GitHub. No account, no tracking, nothing is counted.")).font(.callout).foregroundColor(.secondary)
@@ -1419,7 +1041,7 @@ struct ApplyBar: View {
         if dock.hasChanges {
             HStack(spacing: 10) {
                 Image(systemName: "slider.horizontal.3").foregroundColor(.secondary)
-                Text(L("You changed something. Apply it to the real Dock?")).font(.callout)
+                Text(L("You changed something. Apply it to the Dock of macOS?")).font(.callout)
                 Spacer()
                 if dock.isBusy { ProgressView().controlSize(.small) }
                 Button(L("Undo my choices")) { dock.draft = dock.current }.disabled(dock.isBusy)

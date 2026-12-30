@@ -152,7 +152,7 @@ extension MyDock {
     func followWallpaper(_ palette: WallpaperPalette) {
         guard options.theme == .match, options.followsWallpaper, let old = options.match else { return }
         let look = MatchedLook.idea(palette, turn: old.turn)
-        if look != old { AppSettings.shared.change { $0.myDock.match = look } }
+        if look != old { AppSettings.shared.changeQuietly { $0.myDock.match = look } }
     }
 }
 

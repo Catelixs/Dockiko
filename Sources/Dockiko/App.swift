@@ -23,7 +23,7 @@ enum AppTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .realDock: return L("Real Dock")
+        case .realDock: return L("Dock of macOS")
         case .myDock: return L("My Dock")
         case .search: return L("Search bar")
         case .settings: return L("Settings")
@@ -39,35 +39,25 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// The parts of the pages My Dock and Real Dock, one at a time.
+/// The parts of the pages My Dock and Dock of macOS, one at a time. My Dock is sorted by what you see.
 enum AppSection: String, Identifiable {
-    case appearance, apps, behaviour, profiles
+    case style, bar, icons, movement, apps, place
     case size, hiding, windows
     case whole
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .appearance: return L("Appearance")
+        case .style: return L("Style")
+        case .bar: return L("Bar")
+        case .icons: return L("Icons")
+        case .movement: return L("Movement")
         case .apps: return L("Apps")
-        case .behaviour: return L("Behaviour")
-        case .profiles: return L("Profiles")
+        case .place: return L("Place")
         case .size: return L("Size and place")
         case .hiding: return L("Hiding")
         case .windows: return L("Apps and windows")
         case .whole: return ""
-        }
-    }
-
-    /// The part a card is on.
-    static func of(_ anchor: String?, on tab: AppTab) -> AppSection {
-        switch (tab, anchor) {
-        case (.myDock, "edit"): return .apps
-        case (.myDock, "look"), (.myDock, "movement"), (.myDock, "hide"): return .behaviour
-        case (.myDock, "profiles"): return .profiles
-        case (.realDock, "hiding"): return .hiding
-        case (.realDock, "windows"), (.realDock, "spaces"): return .windows
-        default: return tab.sections.first ?? .whole
         }
     }
 }
@@ -75,7 +65,7 @@ enum AppSection: String, Identifiable {
 extension AppTab {
     var sections: [AppSection] {
         switch self {
-        case .myDock: return [.appearance, .apps, .behaviour, .profiles]
+        case .myDock: return [.style, .bar, .icons, .movement, .apps, .place]
         case .realDock: return [.size, .hiding, .windows]
         case .search, .settings: return []
         }
@@ -87,10 +77,12 @@ final class ViewState: ObservableObject {
     static let shared = ViewState()
     /// Another page starts with its first part.
     @Published var tab = AppTab.myDock { didSet { if tab != oldValue { section = tab.sections.first ?? .whole } } }
-    @Published var section = AppSection.appearance
+    @Published var section = AppSection.style
     @Published var message: String?
     /// A card to scroll to: from "Search the settings" (and screenshots in a debug build).
     @Published var scrollTo: String?
+    /// The pop-up with profiles is open.
+    @Published var showsProfiles = false
     /// "Tidy up my Dock" is open.
     #if DEBUG
     /// Screenshots of a test copy: `--tidy` opens it.
@@ -99,17 +91,29 @@ final class ViewState: ObservableObject {
     @Published var showsTidy = false
     #endif
 
-    /// Goes to a page and a card on it. Again the same card scrolls again.
-    func show(_ tab: AppTab, at anchor: String?) {
+    /// Goes to a page, and a part of it.
+    func show(_ tab: AppTab, _ section: AppSection? = nil) {
         self.tab = tab
+        if let section, tab.sections.contains(section) { self.section = section }
         scrollTo = nil
-        if anchor != nil { section = .of(anchor, on: tab) }
-        guard let anchor else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.scrollTo = anchor }
     }
+
+    /// Goes to one setting, which lights up for a moment. The same one again works again.
+    func show(_ place: SettingsPlace) {
+        show(place.tab, place.section)
+        Found.shared.titles = []
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            if place.id == "profiles" { self.showsProfiles = true; return }
+            self.scrollTo = Found.shared.light(place.title, else: place.near)
+        }
+    }
+
+    /// One step back, or forward again, in what you changed.
+    func undo() { AppSettings.shared.undo() }
+    func redo() { AppSettings.shared.redo() }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, NSMenuItemValidation {
     static weak var shared: AppDelegate?
     private var statusItem: NSStatusItem?
     private var window: NSWindow?
@@ -134,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if AppInfo.isRunningFromDownload { ViewState.shared.message = L("Tip: drag Dockiko to Applications, so it can open at login and update itself.") }
 
         // Someone new starts with a Dock like the one of macOS. Who already uses Dockiko keeps the look they have.
-        if settings.isFirstStart { settings.change { DockLook.start(&$0.myDock, like: RealDock.shared.current) } }
+        if settings.isFirstStart { settings.changeQuietly { DockLook.start(&$0.myDock, like: RealDock.shared.current) } }
         MyDock.shared.start()
         Search.shared.start()
         // Profiles that switch by themselves: never in a test copy, where it could follow the apps of the person testing.
@@ -150,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // Nuviko can see Dockiko and give it the same style as the other apps.
         NuvikoLink.start(isOn: !AppInfo.isTest, theme: { AppSettings.shared.values.uiTheme.rawValue }) { name in
             guard let theme = UITheme(rawValue: name) else { return false }
-            AppSettings.shared.change { $0.uiTheme = theme; $0.uiEffect = .theme }
+            AppSettings.shared.changeQuietly { $0.uiTheme = theme; $0.uiEffect = .theme }
             return true
         }
         // Once, at the third start: the other apps of the family, and Nuviko that installs them.
@@ -196,6 +200,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         if CommandLine.arguments.contains("--save-settings") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { AppSettings.shared.saveNow() } }
         if CommandLine.arguments.contains("--reveal") { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MyDock.shared.setTucked(false) } }
+        if let index = CommandLine.arguments.firstIndex(of: "--find"), index + 1 < CommandLine.arguments.count {
+            let word = CommandLine.arguments[index + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if let place = SettingsPlace.find(word).first { ViewState.shared.show(place) } }
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--try"), index + 1 < CommandLine.arguments.count, let effect = HoverEffect(rawValue: CommandLine.arguments[index + 1]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Trying.shared.enter(.init(id: "mouse \(effect.rawValue)", text: L("This is “%@”. Click to choose it.", effect.title), show: .mouse) { $0.underMouse = effect }) }
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--scroll"), index + 1 < CommandLine.arguments.count {
             let target = CommandLine.arguments[index + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { ViewState.shared.scrollTo = target }
@@ -212,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
         }
         if CommandLine.arguments.contains("--smooth-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SmoothTest.run() } }
+        if CommandLine.arguments.contains("--find-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.findEverything() } }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
@@ -293,8 +305,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // Without an Edit menu, copy and paste would not work in text fields.
         let editItem = NSMenuItem()
         let edit = NSMenu(title: L("Edit"))
-        edit.addItem(NSMenuItem(title: L("Undo"), action: Selector(("undo:")), keyEquivalent: "z"))
-        edit.addItem(NSMenuItem(title: L("Redo"), action: Selector(("redo:")), keyEquivalent: "Z"))
+        edit.addItem(NSMenuItem(title: L("Undo"), action: #selector(undoStep), keyEquivalent: "z"))
+        edit.addItem(NSMenuItem(title: L("Redo"), action: #selector(redoStep), keyEquivalent: "Z"))
         edit.addItem(.separator())
         edit.addItem(NSMenuItem(title: L("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
         edit.addItem(NSMenuItem(title: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
@@ -310,6 +322,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         windowItem.submenu = windowMenu
         main.addItem(windowItem)
         NSApp.mainMenu = main
+    }
+
+    // MARK: Undo
+
+    /// While someone types, ⌘Z belongs to the text.
+    private var typing: UndoManager? {
+        guard let text = NSApp.keyWindow?.firstResponder as? NSTextView, let manager = text.undoManager, manager.canUndo || manager.canRedo else { return nil }
+        return manager
+    }
+    /// Only where you see what comes back: not in the search bar, a sheet, the welcome, or on the page of the Dock of macOS, which has its own way back.
+    private var undoesSettings: Bool { window != nil && NSApp.keyWindow === window && ViewState.shared.tab != .realDock && settings.values.knowsBasics }
+
+    @objc private func undoStep() {
+        if let typing { typing.undo() } else if undoesSettings { ViewState.shared.undo() }
+    }
+    @objc private func redoStep() {
+        if let typing { typing.redo() } else if undoesSettings { ViewState.shared.redo() }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(undoStep): return typing?.canUndo ?? (undoesSettings && settings.canUndo)
+        case #selector(redoStep): return typing?.canRedo ?? (undoesSettings && settings.canRedo)
+        default: return true
+        }
     }
 
     @objc private func openSettings() { openWindow(tab: .settings) }
@@ -343,7 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             item.representedObject = profile.id
             item.state = profile.id == s.activeProfile ? .on : .off
         }
-        add(menu, L("Settings of the real Dock…"), #selector(openRealDock))
+        add(menu, L("Settings of the Dock of macOS…"), #selector(openRealDock))
         if RealDock.shared.backupDate != nil { add(menu, L("Back to my old Dock…"), #selector(askRestore)) }
         if let release = Updates.shared.available { add(menu, L("Version %@ is available", release.version) + "…", #selector(openSettings)) }
         menu.addItem(.separator())

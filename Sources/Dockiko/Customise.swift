@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// More ways to make My Dock your own: ready-made looks, "More to change", and the right-click menu on My Dock itself.
+// More ways to make My Dock your own: ready-made looks, and the right-click menu on My Dock itself.
 
 /// A complete style for My Dock with one click: theme, shape and effect. Never the apps, the size or the place.
 /// The ready-made ones are built in; looks you save yourself are kept in the settings.
@@ -193,26 +193,19 @@ struct LooksGrid: View {
         let my = settings.values.myDock
         let looks = turnsOn ? DockLook.builtIn : DockLook.builtIn + settings.values.myLooks
         let isFull = settings.values.myLooks.count >= DockLook.maxOwn
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92, maximum: 160), spacing: 10)], spacing: 10) {
+        TileGrid {
             ForEach(looks) { look in
-                let on = my.isOn && look.isUsed(by: my)
-                Button { look.use(turnOn: turnsOn) } label: {
-                    VStack(spacing: 4) {
-                        // Drawn again only when the look itself changed, not at every step of a slider.
-                        LookPreview(look: look, height: 46).equatable()
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.accent : Color.primary.opacity(0.12), lineWidth: on ? 3 : 1))
-                        Text(look.title).font(.caption.weight(on ? .semibold : .regular)).lineLimit(1)
-                    }
-                    .contentShape(Rectangle())
+                ChoiceTile(id: "look \(look.id)", title: look.title, isOn: my.isOn && look.isUsed(by: my), height: 50, change: { look.apply(to: &$0) },
+                           pick: { look.use(turnOn: turnsOn) }) { _ in
+                    // Drawn again only when the look itself changed, not at every step of a slider.
+                    LookPreview(look: look, height: 50).equatable()
                 }
-                .buttonStyle(.plain)
                 .contextMenu {
                     if look.isOwn {
                         Button(L("Rename…")) { rename(look) }
                         Button(L("Remove this look")) { settings.change { $0.myLooks.removeAll { $0.id == look.id } } }
                     }
                 }
-                .accessibilityLabel(look.title).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         if !turnsOn {

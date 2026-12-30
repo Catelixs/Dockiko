@@ -178,10 +178,41 @@ final class AppSettings: ObservableObject {
         Translations.use(loaded.language)
     }
 
-    func change(_ body: (inout Preferences) -> Void) {
+    /// A change someone makes; it can be undone. `key`: which setting, so a slider that moves is one step.
+    func change(_ key: AnyKeyPath? = nil, _ body: (inout Preferences) -> Void) {
+        let before = values
+        var copy = before
+        body(&copy)
+        values = copy
+        history.note(key, from: before, to: values, at: ProcessInfo.processInfo.systemUptime)
+        historyChanged()
+    }
+
+    /// A change Dockiko makes by itself: never a step to undo.
+    func changeQuietly(_ body: (inout Preferences) -> Void) {
+        history.close()
         var copy = values
         body(&copy)
         values = copy
+    }
+
+    private var history = SettingsHistory()
+    @Published private(set) var canUndo = false
+    @Published private(set) var canRedo = false
+
+    private func historyChanged() {
+        if canUndo != history.canUndo { canUndo = history.canUndo }
+        if canRedo != history.canRedo { canRedo = history.canRedo }
+    }
+
+    func undo() {
+        if let new = history.undo(values) { values = new }
+        historyChanged()
+    }
+
+    func redo() {
+        if let new = history.redo(values) { values = new }
+        historyChanged()
     }
 
     private func scheduleSave() {
@@ -297,7 +328,7 @@ enum Backups {
     static func askRestore(_ url: URL, date: Date) {
         let alert = NSAlert()
         alert.messageText = L("Put back the settings of %@?", date.formatted(date: .long, time: .omitted))
-        alert.informativeText = L("Your settings of now are replaced: My Dock, profiles, looks and the search bar. Settings of the real Dock stay as they are.")
+        alert.informativeText = L("Your settings of now are replaced: My Dock, profiles, looks and the search bar. Settings of the Dock of macOS stay as they are.")
         alert.addButton(withTitle: L("Put back"))
         alert.addButton(withTitle: L("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
