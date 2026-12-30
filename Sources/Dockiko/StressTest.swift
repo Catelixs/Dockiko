@@ -54,6 +54,67 @@ enum StressTest {
             }
         }
         repeatStep("look for full screen 200 times", 200) { _ in MyDock.shared.lookForFullScreen() }
+        // Since 30 December: looks, marks, effects under the mouse, tidying, the Trash, folders, recent files, rules, backups.
+        let big = AppInfo.home.appendingPathComponent("Big folder", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: big.path) {
+            try? FileManager.default.createDirectory(at: big, withIntermediateDirectories: true)
+            for n in 0..<1000 { FileManager.default.createFile(atPath: big.appendingPathComponent("file \(n).txt").path, contents: Data("\(n)".utf8)) }
+        }
+        repeatStep("ready-made looks 80 times", 80) { n in let looks = DockLook.builtIn; looks[n % looks.count].use() }
+        repeatStep("marks and effects under the mouse", 100) { n in
+            settings.change { $0.myDock.dots = DotStyle.allCases[n % DotStyle.allCases.count]; $0.myDock.underMouse = HoverEffect.allCases[n % HoverEffect.allCases.count] }
+        }
+        repeatStep("mouse over the icons 300 times", 300) { n in
+            let tiles = MyDock.shared.tiles
+            MyDock.shared.hoverScreen = MyDock.shared.screensInUse.first.map { MyDock.panelKey($0, index: 0) } ?? ""
+            MyDock.shared.hovered = tiles.isEmpty ? nil : tiles[n % tiles.count].id
+        }
+        repeatStep("names, calm, lock, every screen", 80) { n in
+            settings.change { prefs in
+                switch n % 4 {
+                case 0: prefs.myDock.showsNames.toggle()
+                case 1: prefs.calm.toggle()
+                case 2: prefs.dockLocked.toggle()
+                default: prefs.myDock.everyScreen.toggle()
+                }
+            }
+        }
+        repeatStep("save 20 own looks (12 fit)", 20) { n in settings.change { DockLook.saveCurrent("Look \(n)", in: &$0) } }
+        repeatStep("Trash in and out", 40) { n in
+            if n % 2 == 0 { MyDock.shared.addTrash(); MyDock.shared.addTrash() }
+            else if let trash = settings.values.myDock.entries.first(where: \.isTrash) { MyDock.shared.remove(trash.id) }
+        }
+        repeatStep("spaces and labels", 30) { n in MyDock.shared.addSpace(SpaceKind.allCases[n % 3], name: String(repeating: "Lang ", count: 20)) }
+        repeatStep("tidy up and put back 60 times", 60) { n in
+            if n % 2 == 0 {
+                let ids = Set(settings.values.myDock.entries.map(\.id))
+                MyDock.shared.tidy(keep: ids, order: TidyOrder.allCases[n / 2 % 3])
+            } else { MyDock.shared.undoTidy() }
+        }
+        repeatStep("tidy window open and close", 20) { n in
+            if n == 0 { AppDelegate.shared?.openWindow(tab: .myDock) }
+            ViewState.shared.showsTidy = n % 2 == 0
+        }
+        repeatStep("favourite folder with 1000 files", 1) { _ in MyDock.shared.add([big]) }
+        repeatStep("read the folder 30 times", 30) { _ in _ = Places.items(in: big.path) }
+        repeatStep("recent files of 40 apps", 40) { n in
+            let apps = AppIndex.read()
+            if !apps.isEmpty { RecentFiles.shared.refresh(apps[n % apps.count].path) }
+        }
+        repeatStep("profile rules checked 100 times", 100) { n in
+            settings.change { prefs in
+                prefs.autoProfiles = true
+                if let first = prefs.profiles.first?.id, let i = prefs.profiles.firstIndex(where: { $0.id == first }) {
+                    prefs.profiles[i].rule.from = 0
+                    prefs.profiles[i].rule.to = 12 * 60
+                }
+            }
+            AutoProfiles.shared.check(now: Date().addingTimeInterval(Double(n) * 1800))
+        }
+        repeatStep("backups of 30 days", 30) { n in
+            Backups.makeIfNeeded(from: settings.file, now: Date().addingTimeInterval(Double(n) * 86_400))
+        }
+        repeatStep("search the settings 100 times", 100) { n in _ = SettingsPlace.find(["prul", "golf", "hart", "", "a", String(repeating: "x", count: 500)][n % 6]) }
         repeatStep("200 apps in My Dock", 1) { _ in
             let apps = AppIndex.read().prefix(200).map(\.path)
             settings.change { $0.myDock.isOn = true; $0.myDock.entries = apps.map(DockEntry.app) }
@@ -82,6 +143,11 @@ enum StressTest {
                     settings.saveNow()
                     let saved = AppSettings(file: settings.file).values
                     print("saved the last values: \(saved.language == settings.values.language && saved.myDock.entries.count == settings.values.myDock.entries.count && saved.profiles == settings.values.profiles)")
+                    let looks = settings.values.myLooks.count, trashes = settings.values.myDock.entries.filter(\.isTrash).count
+                    print("own looks: \(looks) (at most \(DockLook.maxOwn)), Trash tiles: \(trashes), backups kept: \(Backups.list().count)")
+                    let t0 = Date()
+                    _ = Places.items(in: big.path)
+                    print("reading a folder of 1000 files: \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
                     print("stress test done")
                     if ProcessInfo.processInfo.environment["DOCKIKO_STRESS_STAY"] == nil { exit(0) }
                 }

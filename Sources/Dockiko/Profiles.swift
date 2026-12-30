@@ -128,6 +128,7 @@ final class AutoProfiles {
     static let shared = AutoProfiles()
     private var lastWanted: UUID??
     private var observer: Any?
+    private var wake: Any?
     private var timer: Timer?
     private var pending: DispatchWorkItem?
 
@@ -142,6 +143,10 @@ final class AutoProfiles {
         guard observer == nil else { return }
         observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             self?.soon()
+        }
+        // Waking up after a night: look at once, not up to a minute later.
+        wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.check()
         }
         let minute = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.check() }
         minute.tolerance = 10
