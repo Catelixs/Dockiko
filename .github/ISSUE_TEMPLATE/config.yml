@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "❓ How do I install or open Dockiko?"
+    url: https://github.com/Catelixs/Dockiko#install
+    about: "The steps, and why macOS warns the first time."
+  - name: "📚 The other apps (Nuviko, Velieko, Curviko, Widiko, Ikooniko)"
+    url: https://github.com/Catelixs/Dockiko#the-family
+    about: "Something about one of the other apps? Report it on that app's own page."
+  - name: "🔒 A safety problem"
+    url: https://github.com/Catelixs/Dockiko/security/advisories/new
+    about: "Please report this privately, so nobody can misuse it before it is fixed."

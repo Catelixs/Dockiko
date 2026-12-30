@@ -1,82 +1,141 @@
+<div align="center">
+
+<a href="https://github.com/Catelixs/Dockiko/releases/latest"><img src="docs/images/readme/hero-en.svg" width="100%" alt="Dockiko: the same Dock as everyone? Your Dock. An orange Dock with app icons"></a>
+
 # Dockiko
 
-Make your Dock your own: set up the real Dock easily, put a Dock of your own on the screen, and find anything with one shortcut.
+**Make your Dock your own.**
 
-> **Beta.** Free, and still being built. Things can change or go wrong.
+[![Download Dockiko](https://img.shields.io/github/v/release/Catelixs/Dockiko?style=for-the-badge&label=Download&color=ee5a36)](https://github.com/Catelixs/Dockiko/releases/latest/download/Dockiko.dmg)
+[![macOS 13 or newer](https://img.shields.io/badge/macOS-13%2B-3d1a0c?style=for-the-badge&logo=apple&logoColor=white)](#install)
+[![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff9a3d?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/catelixs)
 
-### [⬇︎ Download Dockiko](https://github.com/catelixs/Dockiko/releases/latest/download/Dockiko.dmg)
+Free · open source · no account · no tracking · Apple silicon and Intel · in beta
 
-macOS 13 or newer · Apple Silicon and Intel · free
+**English** · [Nederlands](README.nl.md)
 
-- **The real Dock, made easy**: size, magnification, place, hiding faster (no waiting, quicker sliding), the effect when a window gets small, recent apps off, and empty spaces to make groups. A small example shows your choice before you apply it.
-- **Always a way back**: before its first change Dockiko keeps a copy of your Dock settings. **Back to my old Dock** puts them back with one click; your apps stay where they are.
-- **My Dock**: a Dock of Dockiko itself, next to the real Dock or in its place. Six themes (Sun, Glass, Night, Wallpaper, which takes the colour of your wallpaper, also a [Velieko](https://github.com/catelixs/Velieko) wallpaper, Match and Own, with two colours of your own), folders with apps such as "Work" or "Games", magnification, and the apps that are open. Choose what happens when an app opens: bounce, one big jump, pop, wiggle, glow or nothing. My Dock can hide by itself: it slides away over the edge and comes back when you move the mouse there. **Find match** makes a theme from the colours of your wallpaper, also a Velieko video, and changes along with it.
-- **Edit My Dock** with a live preview: drag to change the order, drop apps on My Dock to keep them, or add the apps that are open now with one click. **Save My Dock in a file** to keep or share it, and **import** a Dock from someone else.
-- **Profiles**: keep several Docks, for example *Work* and *Free time*, and switch from the window, the menu bar icon or the search bar.
-- **Search bar** with ⌥ Space (or another shortcut): apps, files and folders, a small calculator (`12*4+3`, `20%`, `(5+3)/2`), and quick actions such as showing My Dock, switching to a profile or opening an app of the family; the empty search bar shows them. In the same theme as My Dock.
-- Want ⌘ Space? Dockiko explains how to turn it off for Spotlight; it never changes that by itself.
-- Nine themes for the window itself, the same as in the other apps of the family, and Nuviko can set them all at once.
-- English and Dutch
+</div>
 
-### What Dockiko does not do
+The Dock looks the same on every Mac. **Dockiko gives you one of your own**, next to the Dock of your Mac or in its place. You choose the colours, the apps and how it moves. And if you like the normal Dock, Dockiko makes its settings easy.
 
-macOS has no public way to change the colours, shape or animations of the real Dock. Apps that do it need System Integrity Protection turned off. Dockiko never does that and never asks you to: it only uses the settings macOS itself has for the Dock (the same ones as `defaults write com.apple.dock`), and everything else happens in My Dock. Other app icons are the work of Ikooniko.
+## What you can do with it
+
+<img src="docs/images/readme/looks-en.svg" width="100%" alt="Fancy a change? Three Docks, each with its own look and apps: candy, forest and night light">
+
+Pick a ready-made look with one click, or make one yourself. **Find match** takes the colours of your wallpaper.
+
+<br>
+
+<img src="docs/images/readme/hover-en.svg" width="100%" alt="Pick a move: icons in a Dock that wave, tilt or glow under the mouse">
+
+Choose what your icons do under the mouse, and what happens when an app opens: a bounce, a big jump, a wiggle and more. Or nothing at all.
+
+<br>
+
+<img src="docs/images/readme/tidy-en.svg" width="100%" alt="Tidy up a messy Dock: before, 26 small icons in a jumble; after, four neat groups with thin lines between them">
+
+You tick the apps that stay, and Dockiko puts them in order. Finder and the Trash may go anywhere. Not what you wanted? **Put back as it was.**
+
+<details>
+<summary><b>Everything it can do</b></summary>
+
+**My Dock, a Dock of your own**
+- **At the bottom, left or right**, on one screen or on all of them. It can hide by itself.
+- **Themes** and your own colours, see-through, round corners, shadow, and room between the icons.
+- **A mark under open apps**: a soft light, a sparkle, a heart, a rainbow, dots or a line.
+- **Folders** with apps in them, and folders of your Mac, such as Downloads, with the newest files first.
+- **Lines, spaces and labels** between your apps.
+- **Drop a file** on an app to open it, or on the Trash to throw it away.
+- **Recent files** of an app in its right-click menu.
+- **Profiles**, for example Work and Free time. They can switch by themselves, by the time or by the app you use.
+- **Save your Dock or your look in a file**, to keep or to share.
+- **Lock My Dock**, so nothing moves by accident.
+
+**The Dock of your Mac**
+- Size, magnification, place, faster hiding, recent apps and empty spaces, with an example before you apply it.
+- **Back to my old Dock**: Dockiko keeps a copy of your settings before it changes anything.
+
+**Search bar**
+- ⌥ Space finds apps, files and folders, does sums (`12*4+3`) and has quick actions.
+
+**And also**
+- **⌘F** searches all settings.
+- **Calm mode** for older Macs: no animations and no blur.
+- **A copy of your settings every day**, only on your Mac.
+- **Part of a family**: with [Nuviko](https://github.com/Catelixs/Nuviko) you give your apps the same style.
+- **English and Dutch.**
+</details>
 
 ## Install
 
-Needs macOS 13 or newer, on Apple Silicon or Intel.
+1. Download and open **Dockiko.dmg**, and drag **Dockiko** to **Applications**.
+2. Open Dockiko. macOS says it *could not verify* Dockiko. Click **Done** (not *Move to Trash*).
+3. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Confirm with your password or Touch ID.
 
-1. [Download](https://github.com/catelixs/Dockiko/releases/latest/download/Dockiko.dmg) and open **Dockiko.dmg**, and drag **Dockiko** to **Applications**.
-2. Open Dockiko. macOS says it *could not verify* that Dockiko is free of malware. Click **Done** (not *Move to Trash*).
-3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Dockiko. Confirm with your password or Touch ID.
+That's it. You only do this once.
 
-You only do this once: every version of Dockiko is signed with the same certificate, so macOS does not ask again, also not after an update.
+<details>
+<summary><b>Why does macOS warn?</b></summary>
 
-**Why the warning?** Apple only trusts apps from developers who pay for a developer account and send every version to Apple to be checked. Dockiko is a free hobby project without that account. All the source code is here, so anyone can check it or build the app themselves.
+Apple only trusts apps from developers with a paid developer account who send every version to Apple. Dockiko is a free hobby project without that account. The warning does not mean something is wrong: all the code is here, so anyone can check it or build the app themselves.
+</details>
 
-## Remove
+<details>
+<summary><b>Good to know</b></summary>
 
-1. If Dockiko changed your real Dock, choose **Back to my old Dock** first (in the menu bar icon or on the Real Dock page).
-   Quitting Dockiko also brings back a real Dock that My Dock was hiding. At any time, ⌥⌘D shows a hidden Dock.
-2. Quit Dockiko and move `Dockiko.app` from Applications to the Trash.
-3. To also remove your settings: delete `~/Library/Application Support/Dockiko` and `~/Library/Caches/Dockiko`.
-   If you turned on "Open at login", it goes away together with the app.
+- **Dockiko does not change the colours of the Dock of your Mac.** macOS has no safe way to do that; it only works by turning off a protection of your Mac. Dockiko never does that and never asks you to. That is why it gives you a Dock of its own.
+- **Two Docks?** Turn on **Hide the real Dock** and only yours is left. If you quit Dockiko, the other one comes back. ⌥⌘D always shows a hidden Dock too.
+- **Want ⌘ Space for the search bar?** Dockiko explains how to turn it off for Spotlight. It never changes that by itself.
+</details>
 
-## More apps
+<details>
+<summary><b>Remove Dockiko</b></summary>
 
-Dockiko is part of a family of small, free apps for your Mac. They share one style and work together.
-
-**Try [Nuviko](https://github.com/catelixs/Nuviko)** (beta): it installs and updates all of them with one click, and after Nuviko itself you don't see the macOS warning again.
-
-| App | What it does |
-|---|---|
-| [**Velieko**](https://github.com/catelixs/Velieko) | Bring your desktop to life: your own videos and photos, or calm, moving landscapes, with a clock. |
-| [**Curviko**](https://github.com/catelixs/Curviko) | Make your cursor your own: custom cursors, trails, click effects and a little buddy. |
-| [**Widiko**](https://github.com/catelixs/Widiko) | Desktop widgets you design yourself: clocks, weather, photos. |
-| **Ikooniko** | Coming soon: make your icons your own: other icons, folder colours and packs for your whole Mac. |
+1. Did you change the Dock of your Mac? Choose **Back to my old Dock** first.
+2. Choose **Quit Dockiko** and drag the app to the Trash.
+3. Delete `~/Library/Application Support/Dockiko` and `~/Library/Caches/Dockiko` to remove your settings too.
+</details>
 
 ## Privacy
 
-No account, no ads, no tracking, nothing is counted. Dockiko works without internet. Files are found with the index macOS already keeps, on your Mac; the apps you opened from the search bar are remembered only on your Mac, and **Forget** clears them. Once a day Dockiko asks GitHub for a new version; you can turn that off, and it only installs one when you click **Install**.
+**No account, no ads, no tracking, nothing is counted.** Dockiko works without internet. By itself it only asks GitHub once a day what the newest version is; you can turn that off with **Check once a day**. Like any website, GitHub sees your IP address. Your files are found on your Mac, with the index macOS already has, and your settings stay there too.
 
-Settings are in `~/Library/Application Support/Dockiko`, with the copy of your original Dock settings (`Original Dock.plist`).
+## Say hello
 
-## Support
+| | |
+|---|---|
+| 🐛 **Something wrong?** | [Report a problem](https://github.com/Catelixs/Dockiko/issues/new/choose) |
+| 💡 **An idea?** | [Tell us](https://github.com/Catelixs/Dockiko/issues/new/choose) |
+| ☕ **Like it?** | Everything is free and stays free. You can [buy us a coffee](https://ko-fi.com/catelixs), or give Dockiko a star. |
 
-Dockiko is free and stays free. Like it? You can [buy us a coffee on Ko-fi](https://ko-fi.com/catelixs). Nothing in the app is counted or kept for it.
+## The family
 
-## Build
+Dockiko is part of a family of small, free apps for your Mac. They share one style and work together.
 
-Needs macOS 13 or newer and the Command Line Tools (`xcode-select --install`); Xcode is not required.
+| | App | What it does |
+|:---:|---|---|
+| <img src="docs/images/family/Nuviko.png" width="48"> | **[Nuviko](https://github.com/Catelixs/Nuviko)** | All apps of the family in one place, with their updates. |
+| <img src="docs/images/family/Velieko.png" width="48"> | **[Velieko](https://github.com/Catelixs/Velieko)** | Live wallpapers: your own videos and photos, or calm moving landscapes, with a clock. |
+| <img src="docs/images/family/Curviko.png" width="48"> | **[Curviko](https://github.com/Catelixs/Curviko)** | Your own cursors, trails, click effects and a little buddy that follows your mouse. |
+| <img src="docs/images/family/Widiko.png" width="48"> | **[Widiko](https://github.com/Catelixs/Widiko)** | Desktop widgets you design yourself: clocks, weather, calendar, photos and more. |
+| <img src="docs/images/family/Ikooniko.png" width="48"> | **[Ikooniko](https://github.com/Catelixs/Ikooniko)** | Other icons for your apps and folders, and styles for your whole Mac. |
 
-```sh
+<details>
+<summary><b>For developers</b></summary>
+
+You don't need Xcode, only the Command Line Tools (`xcode-select --install`):
+
+```bash
+git clone https://github.com/Catelixs/Dockiko.git
+cd Dockiko
 Scripts/test.sh             # builds and runs the self-test (never touches your real Dock)
-Scripts/build-app.sh        # makes build.noindex/Dockiko.app, signed with the family certificate (ad hoc without it)
+Scripts/build-app.sh        # makes build.noindex/Dockiko.app
 Scripts/make-dmg.sh         # makes dist/Dockiko.dmg and its .sha256
 ```
 
-`Scripts/make-icon.sh` draws the icon from `Scripts/build-icon.swift`. Start with `--background` to open without a window (Nuviko does that after an update).
+The settings of the real Dock go through the preferences macOS itself has for it (`com.apple.dock`); everything else happens in a window of Dockiko. `Scripts/make-icon.sh` draws the icon. Start with `--background` to open without a window.
+</details>
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE). Not affiliated with Apple or GitHub. The app icons in the pictures belong to their makers.
