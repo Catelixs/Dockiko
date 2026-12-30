@@ -10,7 +10,7 @@ struct StylePage: View {
     var body: some View {
         FirstHints(settings: settings)
         Card(title: L("Ready-made looks")) { LooksGrid(settings: settings) }
-        Text(L("Tip: right-click My Dock itself to change the look, the profile or the size without this window."))
+        Text(L("Tip: right-click the bar of My Dock, between the icons, to change the look, the profile or the size without this window."))
             .font(.caption).foregroundColor(.secondary)
         CoffeeNote(dutch: settings.isDutch).frame(maxWidth: .infinity)
     }

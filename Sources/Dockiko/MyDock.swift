@@ -1520,9 +1520,6 @@ struct SpaceView: View {
         .contentShape(Rectangle())
         .contextMenu {
             if let entry = tile.entry, !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
-            if let removed = dock.lastRemoved, !dock.isLocked {
-                Button(L("Put back “%@”", removed.entry.title)) { dock.undoRemove() }
-            }
             Divider()
             DockMenu(settings: settings)
         }
@@ -1669,13 +1666,13 @@ struct TileMenu: View {
             if IkoonikoLink.isInstalled, IkoonikoLink.canChange(path) {
                 Button(L("Another icon in Ikooniko…")) { IkoonikoLink.shared.changeIcon(of: path) }
             }
-            if tile.isRunning, let app = OpenApps.list.first(where: { $0.path == path })?.app {
-                Button(L("Quit")) { app.terminate() }
-            }
             if !dock.isLocked {
-                Divider()
                 if let entry = tile.entry { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
                 else { Button(L("Keep in My Dock")) { dock.keep(path) } }
+            }
+            if tile.isRunning, let app = OpenApps.list.first(where: { $0.path == path })?.app {
+                Divider()
+                Button(L("Quit")) { app.terminate() }
             }
         } else if let entry = tile.entry, entry.isTrash {
             Button(L("Open")) { Trash.open() }
@@ -1688,11 +1685,9 @@ struct TileMenu: View {
             if IkoonikoLink.isInstalled { Button(L("Make an icon in Ikooniko…")) { IkoonikoLink.shared.changeIcon(ofGroup: entry.id) } }
             if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
         }
-        if let removed = dock.lastRemoved, !dock.isLocked {
-            Button(L("Put back “%@”", removed.entry.title)) { dock.undoRemove() }
-        }
+        // Only what is about this icon. Everything about My Dock itself is in the menu of the bar.
         Divider()
-        DockMenu(settings: AppSettings.shared)
+        DockSettingsButton()
     }
 }
 

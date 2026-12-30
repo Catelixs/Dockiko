@@ -194,6 +194,21 @@ enum StressTest {
             say("\(edge.rawValue): undo puts it back", dock.tiles.map(\.id) == before)
             drag(1, to: middle(4), out: dock.size * 4)
             say("\(edge.rawValue): let go far away, nothing changes", dock.tiles.map(\.id) == before && dock.carried == nil)
+            /// The titles of the menu a right-click opens there.
+            func menu(along: Double) -> [String] {
+                let ruler = DockRuler(settings.values.myDock, size: dock.size), length = ruler.spots(dock.tiles).length, room = panel.frame.size, across = 4 + ruler.iconAcross
+                let at = edge == .bottom ? NSPoint(x: room.width / 2 - length / 2 + along, y: across) : NSPoint(x: edge == .left ? across : room.width - across, y: room.height / 2 + length / 2 - along)
+                guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return [] }
+                // Asked for, never opened: an open menu waits for a real click.
+                var view = panel.contentView?.hitTest(at), menu: NSMenu?
+                while menu == nil, let now = view { menu = now.menu(for: e); view = now.superview }
+                menu?.update()
+                return menu?.items.map { $0.isSeparatorItem ? "-" : $0.title } ?? []
+            }
+            let ofIcon = menu(along: middle(1)), ofBar = menu(along: (middle(1) + middle(2)) / 2)
+            print("      icon: \(ofIcon.joined(separator: " | "))\n      bar:  \(ofBar.joined(separator: " | "))")
+            say("\(edge.rawValue): the menu of an icon is about that icon, the one of the bar about My Dock", ofIcon.contains(L("Remove from My Dock")) && !ofIcon.contains(L("Theme"))
+                && ofBar.contains(L("Theme")) && !ofBar.contains(L("Remove from My Dock")) && ofIcon.last == L("Settings for My Dock…") && ofBar.last == ofIcon.last)
             settings.change { $0.dockLocked = true }
             drag(1, to: middle(4)) { say("\(edge.rawValue): locked, nothing moves", dock.carried == nil) }
             settings.change { $0.dockLocked = false }

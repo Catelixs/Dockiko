@@ -235,7 +235,7 @@ enum Translations {
         "Seen where My Dock is see-through, and in the themes Glass and Wallpaper.": "Te zien waar Mijn Dock doorzichtig is, en in de thema's Glas en Achtergrond.",
         "Shadow": "Schaduw",
         "Sunny": "Zonnig",
-        "Tip: right-click My Dock itself to change the look, the profile or the size without this window.": "Tip: klik met de rechtermuisknop op Mijn Dock zelf om het uiterlijk, het profiel of de grootte te veranderen zonder dit venster.",
+        "Tip: right-click the bar of My Dock, between the icons, to change the look, the profile or the size without this window.": "Tip: klik met de rechtermuisknop op de balk van Mijn Dock, tussen de iconen, om het uiterlijk, het profiel of de grootte te veranderen zonder dit venster.",
         "Turn off My Dock": "Zet Mijn Dock uit",
         "Very big": "Heel groot",
         "At most %@ spaces.": "Hooguit %@ ruimtes.",

@@ -242,16 +242,26 @@ struct DockMenu: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
-        let my = settings.values.myDock
+        let my = settings.values.myDock, dock = MyDock.shared
         Menu(L("Ready-made looks")) {
             ForEach(DockLook.all) { look in
                 Toggle(look.title, isOn: Binding(get: { look.isUsed(by: my) }, set: { _ in look.use() }))
             }
+            Divider()
+            Button(L("Find match")) { dock.findMatch() }
+            Button(L("Back to the normal look")) { settings.change { DockLook.mac.apply(to: &$0.myDock) } }
         }
         Picker(L("Theme"), selection: settings.binding(\.myDock.theme)) {
             ForEach(DockTheme.allCases.filter { $0 != .match || my.match != nil }) { Text($0.title).tag($0) }
         }
-        Button(L("Find match")) { MyDock.shared.findMatch() }
+        Menu(L("Size of the icons")) {
+            ForEach([(L("Small"), 36.0), (L("Medium"), 48.0), (L("Big"), 64.0), (L("Very big"), 80.0)], id: \.1) { title, size in
+                Toggle(title, isOn: Binding(get: { abs(my.iconSize - size) < 1 }, set: { _ in settings.change { $0.myDock.iconSize = size } }))
+            }
+        }
+        Picker(L("Under the mouse"), selection: settings.binding(\.myDock.underMouse)) {
+            ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
+        }
         if !settings.values.profiles.isEmpty {
             Picker(L("Profile"), selection: Binding(get: { settings.values.activeProfile }, set: { id in
                 if let id { settings.change { Profiles.use(id, in: &$0) } }
@@ -259,23 +269,24 @@ struct DockMenu: View {
                 ForEach(settings.values.profiles) { Text($0.name).tag(Optional($0.id)) }
             }
         }
-        Menu(L("Size of the icons")) {
-            ForEach([(L("Small"), 36.0), (L("Medium"), 48.0), (L("Big"), 64.0), (L("Very big"), 80.0)], id: \.1) { title, size in
-                Toggle(title, isOn: Binding(get: { abs(my.iconSize - size) < 1 }, set: { _ in settings.change { $0.myDock.iconSize = size } }))
-            }
-        }
-        Toggle(L("Names under the icons"), isOn: settings.binding(\.myDock.showsNames))
-        Toggle(L("Hide My Dock automatically"), isOn: Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
-        Picker(L("Under the mouse"), selection: settings.binding(\.myDock.underMouse)) {
-            ForEach(HoverEffect.allCases) { Text($0.title).tag($0) }
-        }
-        Toggle(L("Lock My Dock"), isOn: settings.binding(\.dockLocked))
-        if !settings.values.dockLocked { Button(L("Tidy up my Dock…")) { MyDock.showTidy() } }
-        Button(L("Back to the normal look")) { settings.change { DockLook.mac.apply(to: &$0.myDock) } }
         Divider()
+        Toggle(L("Names under the icons"), isOn: settings.binding(\.myDock.showsNames))
+        Toggle(L("Hide My Dock automatically"), isOn: Binding(get: { my.autoHides }, set: { dock.setAutoHides($0) }))
+        Toggle(L("Lock My Dock"), isOn: settings.binding(\.dockLocked))
+        Divider()
+        if !settings.values.dockLocked {
+            if let removed = dock.lastRemoved { Button(L("Put back “%@”", removed.entry.title)) { dock.undoRemove() } }
+            Button(L("Tidy up my Dock…")) { MyDock.showTidy() }
+        }
         Button(L("Turn off My Dock")) { settings.change { $0.myDock.isOn = false } }
-        Button(L("Settings for My Dock…")) { AppDelegate.shared?.openWindow(tab: .myDock) }
+        Divider()
+        DockSettingsButton()
     }
+}
+
+/// The way to the window, in the menu of the bar and of every icon.
+struct DockSettingsButton: View {
+    var body: some View { Button(L("Settings for My Dock…")) { AppDelegate.shared?.openWindow(tab: .myDock) } }
 }
 
 /// Your own looks in a file, to keep or to share. Only looks: no apps, nothing else of the Mac.
