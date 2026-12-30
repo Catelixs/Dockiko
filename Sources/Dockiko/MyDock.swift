@@ -650,6 +650,9 @@ final class MyDock: ObservableObject {
     private var motionTurn = 0
     /// The screen of the tile under the mouse: with a My Dock on every screen, only that one magnifies.
     @Published var hoverScreen: String?
+    /// The icon you drag to another place on My Dock itself (DockCarry.swift).
+    @Published var carried: Carried?
+    let carry = DockCarry()
     /// One My Dock per screen in use, by the key of the screen.
     private var panels: [String: DockPanel] = [:]
     private var isShown = false
@@ -873,7 +876,7 @@ final class MyDock: ObservableObject {
                 first = false
             }
         }
-        if list != tiles { tiles = list }
+        if list != tiles { tiles = list; followTiles() }
         // The tile under the mouse went away (removed, or its app quit): no exit comes, so auto-hide would wait forever.
         if let hovered, !list.contains(where: { $0.id == hovered }) { self.hovered = nil }
         // Watch the apps it shows, also those inside folders, so a new icon (from Ikooniko) shows at once.
@@ -1008,7 +1011,7 @@ final class MyDock: ObservableObject {
             let since = stillSince ?? Date()
             stillSince = since
             if Self.mayRest(tucked: tucked, stillFor: Date().timeIntervalSince(since)) { restUntilMouseMoves() }
-        } else if atEdge || isOverBar(mouse) || hovered != nil || moving != nil {
+        } else if atEdge || isOverBar(mouse) || hovered != nil || moving != nil || carried != nil {
             leftAt = nil
         } else if let leftAt {
             if Date().timeIntervalSince(leftAt) > 0.6 { setTucked(true) }
@@ -1040,6 +1043,7 @@ final class MyDock: ObservableObject {
 
     private func hide() {
         hovered = nil
+        carried = nil
         stopWatchingEdge()
         tucked = false
         isShown = false
@@ -1157,10 +1161,12 @@ final class MyDock: ObservableObject {
         if pinsHover { return }
         #endif
         guard !tucked else { return }
-        let o = options, ruler = DockRuler(o, size: size), half = ruler.spots(tiles).length / 2
-        // The bar is 4 points from the edge of its window; from the top at the left and right.
-        let along = o.edge == .bottom ? point.x - room.width / 2 + half : room.height / 2 - point.y + half
-        let across = (o.edge == .bottom ? point.y : o.edge == .left ? point.x : room.width - point.x) - 4
+        if carried != nil {
+            // It moves with the button up: the end of the drag never came.
+            if NSEvent.pressedMouseButtons & 1 == 0 { cancelDrag() }
+            return
+        }
+        let ruler = DockRuler(options, size: size), (along, across) = spot(at: point, in: room)
         let found = ruler.tile(along: along, across: across, in: tiles, holds: hovered != nil && hoverScreen == screen)
         guard let found else { return mouseLeft(screen) }
         if hoverScreen != screen { hoverScreen = screen }
@@ -1169,6 +1175,17 @@ final class MyDock: ObservableObject {
         // Ready before the right-click: the recent files of this app.
         if let path = tiles.first(where: { $0.id == found })?.path { RecentFiles.shared.refresh(path) }
     }
+
+    /// A place in the window of My Dock, counted along the bar at rest and from its side at the edge of the screen.
+    func spot(at point: NSPoint, in room: NSSize) -> (along: Double, across: Double) {
+        let edge = options.edge, half = DockRuler(options, size: size).spots(tiles).length / 2
+        // The bar is 4 points from the edge of its window; from the top at the left and right.
+        return (edge == .bottom ? point.x - room.width / 2 + half : room.height / 2 - point.y + half,
+                (edge == .bottom ? point.y : edge == .left ? point.x : room.width - point.x) - 4)
+    }
+
+    /// How big the window of My Dock on a screen is.
+    func room(of screen: String) -> NSSize? { panels[screen]?.contentView?.bounds.size }
 
     func mouseLeft(_ screen: String) { if hovered != nil, hoverScreen == screen { hovered = nil } }
 
@@ -1192,6 +1209,8 @@ final class MyDock: ObservableObject {
     // MARK: Clicking
 
     func click(_ tile: DockTile, from view: NSView? = nil) {
+        // The end of a drag is not a click.
+        guard carried == nil else { return }
         if tile.entry?.isTrash == true {
             Trash.open()
             return
@@ -1396,8 +1415,9 @@ struct DockBar: View {
         // How wide one tile is with its name; at the left or right the bar is that wide, at the bottom that much higher.
         let column = o.showsNames ? size * (1 + o.spacing) - 2 : size
         let thickness = DockRuler(o, size: size).thickness
+        let tiles = dock.carried?.order ?? dock.tiles, still = reduceMotion || settings.values.calm
         let content = Group {
-            ForEach(Array(dock.tiles.enumerated()), id: \.element.id) { index, tile in
+            ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
                 if tile.lineBefore {
                     Rectangle().fill((dark ? Color.white : Color.black).opacity(0.25))
                         .frame(width: vertical ? size * 0.7 : 1.5, height: vertical ? 1.5 : size * 0.7)
@@ -1412,6 +1432,8 @@ struct DockBar: View {
                     let pose = pose(index)
                     TileView(dock: dock, tile: tile, size: size, scale: pose.scale, edge: o.edge, dark: dark, dots: o.dots,
                              names: o.showsNames ? column : nil, screen: screen, hover: pose.motion, accent: Color(hex: o.accent))
+                        // Its place stays open, the icon itself is with the mouse.
+                        .opacity(dock.carried?.id == tile.id ? 0 : 1)
                 }
             }
         }
@@ -1428,7 +1450,11 @@ struct DockBar: View {
                 // Right-click on the bar itself, between the icons.
                 .contextMenu { DockMenu(settings: settings) }
         }
-        .animation(reduceMotion || settings.values.calm ? nil : o.movement.animation(normal: .spring(response: 0.25, dampingFraction: 0.75)), value: dock.hovered)
+        .animation(still ? nil : o.movement.animation(normal: .spring(response: 0.25, dampingFraction: 0.75)), value: dock.hovered)
+        .animation(still || dock.carried == nil ? nil : .spring(response: 0.25, dampingFraction: 0.85), value: tiles.map(\.id))
+        .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .onChanged { dock.drag(from: $0.startLocation, to: $0.location, screen: screen) }
+            .onEnded { _ in dock.endDrag() })
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard !settings.values.dockLocked else { return false }
             for provider in providers {
@@ -1443,6 +1469,11 @@ struct DockBar: View {
         bar.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
             .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, 4)
             .offset(x: o.edge == .left ? -away : o.edge == .right ? away : 0, y: o.edge == .bottom ? away : 0)
+            .overlay {
+                if let carried = dock.carried, carried.screen == screen, let tile = tiles.first(where: { $0.id == carried.id }), tile.entry?.space == nil {
+                    CarriedIcon(dock: dock, tile: tile, lands: carried.lands, dark: dark, calm: still, carry: dock.carry)
+                }
+            }
     }
 
     /// Bigger near the mouse like the real Dock, or another effect; only on the screen where the mouse is.
@@ -1603,7 +1634,7 @@ struct TileView: View {
         group.notify(queue: .main) { done(urls) }
     }
 
-    @ViewBuilder private func icon(_ side: Double) -> some View {
+    @ViewBuilder func icon(_ side: Double) -> some View {
         if tile.entry?.isTrash == true {
             TrashIcon()
         } else if let place = tile.entry?.place {

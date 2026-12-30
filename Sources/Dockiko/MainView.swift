@@ -848,7 +848,7 @@ struct MyDockApps: View {
         .listStyle(.inset(alternatesRowBackgrounds: false))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
-        Text(L("Drag to change the order, also of Finder and the Trash. You can also drop apps on My Dock itself.")).font(.caption).foregroundColor(.secondary)
+        Text(L("Drag to change the order, here or on My Dock itself, also of Finder and the Trash. You can drop apps there too.")).font(.caption).foregroundColor(.secondary)
     }
 
     @ViewBuilder private func entryRow(_ entry: DockEntry) -> some View {

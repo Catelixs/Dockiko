@@ -141,6 +141,87 @@ enum StressTest {
         exit(0)
     }
 
+    /// `--carry-test`: drags icons on My Dock itself, at every side, with clicks made inside the program.
+    /// With `--stay` it stops halfway through a drag at the bottom, for a picture.
+    static func carry() {
+        guard AppInfo.isTest else { print("carry test needs DOCKIKO_HOME"); exit(2) }
+        let dock = MyDock.shared, settings = AppSettings.shared
+        dock.testMouse = NSPoint(x: -5000, y: -5000)
+        settings.change { $0.myDock.isOn = true }
+        func wait(_ seconds: Double) { let end = Date().addingTimeInterval(seconds); while Date() < end { if let e = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(e) } } }
+        var bad = 0
+        func say(_ what: String, _ good: Bool) { print((good ? "ok    " : "WRONG ") + what); if !good { bad += 1 } }
+        for edge in DockEdge.allCases {
+            settings.change { $0.myDock.edge = edge; $0.dockLocked = false; $0.myDock.autoHides = false }
+            wait(1)
+            guard let panel = NSApp.windows.first(where: { $0 is DockPanel && $0.isVisible }) else { say("no My Dock", false); continue }
+            /// From the middle of one tile to another place, `out` points away from the edge.
+            func drag(_ from: Int, to along: Double, out: Double = 0, ends: Bool = true, half: () -> Void = {}) {
+                let ruler = DockRuler(settings.values.myDock, size: dock.size), (spots, length) = ruler.spots(dock.tiles), room = panel.frame.size
+                func at(_ along: Double, _ out: Double) -> NSPoint {
+                    let across = 4 + ruler.iconAcross + out
+                    switch edge {
+                    case .bottom: return NSPoint(x: room.width / 2 - length / 2 + along, y: across)
+                    case .left: return NSPoint(x: across, y: room.height / 2 + length / 2 - along)
+                    case .right: return NSPoint(x: room.width - across, y: room.height / 2 + length / 2 - along)
+                    }
+                }
+                let start = (spots[from].lowerBound + spots[from].upperBound) / 2
+                func send(_ kind: NSEvent.EventType, _ point: NSPoint) {
+                    if let e = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { panel.sendEvent(e) }
+                    wait(0.02)
+                }
+                send(.leftMouseDown, at(start, 0))
+                for n in 1...15 { send(.leftMouseDragged, at(start + (along - start) * Double(n) / 15, out * Double(n) / 15)) }
+                wait(0.3)
+                half()
+                guard ends else { return }
+                send(.leftMouseUp, at(along, out))
+                wait(0.4)
+            }
+            func middle(_ index: Int) -> Double { let spot = DockRuler(settings.values.myDock, size: dock.size).spots(dock.tiles).tiles[index]; return (spot.lowerBound + spot.upperBound) / 2 }
+            let before = dock.tiles.map(\.id), own = settings.values.myDock.entries.count, open = Set(OpenApps.list.compactMap(\.path))
+            if CommandLine.arguments.contains("--stay") {
+                guard edge == .bottom else { continue }
+                drag(1, to: middle(4), out: dock.size * 0.3, ends: false)
+                print("halfway"); return
+            }
+            drag(1, to: middle(4)) { say("\(edge.rawValue): the others make room while you drag", dock.carried?.order.firstIndex { $0.id == before[1] } == 4 && dock.tiles.map(\.id) == before) }
+            var want = before
+            want.insert(want.remove(at: 1), at: 4)
+            say("\(edge.rawValue): it lands there, and is saved", dock.tiles.map(\.id) == want && settings.values.myDock.entries.map(\.id.uuidString) == Array(want.prefix(own)) && dock.carried == nil)
+            settings.undo(); wait(0.3)
+            say("\(edge.rawValue): undo puts it back", dock.tiles.map(\.id) == before)
+            drag(1, to: middle(4), out: dock.size * 4)
+            say("\(edge.rawValue): let go far away, nothing changes", dock.tiles.map(\.id) == before && dock.carried == nil)
+            settings.change { $0.dockLocked = true }
+            drag(1, to: middle(4)) { say("\(edge.rawValue): locked, nothing moves", dock.carried == nil) }
+            settings.change { $0.dockLocked = false }
+            if let run = dock.tiles.firstIndex(where: { $0.entry == nil }) {
+                let path = dock.tiles[run].path
+                drag(run, to: middle(2))
+                say("\(edge.rawValue): an open app put between your own stays", settings.values.myDock.entries.count == own + 1 && settings.values.myDock.entries[2].path == path)
+                settings.undo(); wait(0.3)
+            } else { print("      no open app behind the line") }
+            // Away, up again with the mouse at the edge, and then the mouse goes far away with an icon.
+            settings.change { $0.myDock.autoHides = true }
+            wait(1.5)
+            say("\(edge.rawValue): it hides by itself", dock.tucked)
+            let all = panel.screen?.frame ?? panel.frame
+            dock.testMouse = edge == .bottom ? NSPoint(x: panel.frame.midX, y: all.minY) : NSPoint(x: edge == .left ? all.minX : all.maxX - 1, y: panel.frame.midY)
+            wait(1)
+            dock.testMouse = NSPoint(x: -5000, y: -5000)
+            drag(1, to: middle(4), out: dock.size * 4) { wait(1.5); say("\(edge.rawValue): it does not slide away while you drag", !dock.tucked && dock.carried != nil) }
+            wait(1)
+            say("\(edge.rawValue): and after the drag it does", dock.tucked)
+            settings.change { $0.myDock.autoHides = false }
+            wait(0.5)
+            say("\(edge.rawValue): a drag opens nothing", Set(OpenApps.list.compactMap(\.path)).subtracting(open).isEmpty)
+        }
+        print(bad == 0 ? "carry test: all good" : "carry test: \(bad) WRONG")
+        exit(bad == 0 ? 0 : 1)
+    }
+
     static func run() {
         guard AppInfo.isTest else { print("stress test needs DOCKIKO_HOME"); exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0)

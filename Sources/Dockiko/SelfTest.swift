@@ -173,6 +173,58 @@ enum SelfTest {
         check("an empty Dock in the window has only a bar", DockRow.part(at: 5, entries: [], side: 34, spacing: 0.18) == .bar)
     }
 
+    /// Icons dragged on My Dock itself.
+    private static func carrying() {
+        let entries = [DockEntry.app("/a.app"), .app("/b.app"), .spacer(.space), .app("/c.app"), .spacer(.label, "Work"), .trash]
+        let own = entries.map { DockTile(id: $0.id.uuidString, entry: $0, path: $0.path, name: $0.name) }
+        let open = (0..<3).map { DockTile(id: "run:\($0)", path: "/r\($0).app", name: "R\($0)", isRunning: true, lineBefore: $0 == 0) }
+        let all = own + open
+        var wrong = 0, kept = 0, lost = 0
+        for names in [false, true] { for vertical in [false, true] { for size in [20.0, 48, 96] {
+            let ruler = DockRuler(size: size, spacing: 0.18, names: names, dots: .dot, vertical: vertical)
+            for from in own.indices {
+                for to in own.indices {
+                    var want = own
+                    want.insert(want.remove(at: from), at: to)
+                    let spot = ruler.spots(want).tiles[to]
+                    if ruler.moved(all, own[from].id, to: (spot.lowerBound + spot.upperBound) / 2) != want + open { wrong += 1 }
+                }
+                // Far behind the thin line it is the last of your own apps, never between the open ones.
+                if ruler.moved(all, own[from].id, to: 9999).firstIndex(where: { $0.id == own[from].id }) != own.count - 1 { wrong += 1 }
+            }
+            for app in open {
+                let at = all.firstIndex(of: app)!, rest = ruler.spots(all).tiles[at], middle = (rest.lowerBound + rest.upperBound) / 2
+                // A little to the side, or further away: still only open. Between your own apps: there it stays.
+                if ruler.moved(all, app.id, to: middle - 6) != all || ruler.moved(all, app.id, to: middle + 200) != all { kept += 1 }
+                for to in 0...own.count {
+                    var want = own
+                    var stays = app
+                    stays.lineBefore = false
+                    want.insert(stays, at: to)
+                    let spot = ruler.spots(want).tiles[to]
+                    // Last of your own apps: its middle has to come over the thin line, a few points are not enough.
+                    let moved = ruler.moved(all, app.id, to: to == own.count ? spot.lowerBound : (spot.lowerBound + spot.upperBound) / 2)
+                    if moved.map(\.id) != (want + open.filter { $0.id != app.id }).map(\.id) || moved.filter(\.lineBefore).count != 1 || moved[want.count].lineBefore != true { wrong += 1 }
+                }
+            }
+        } } }
+        check("an icon dragged on My Dock lands where the mouse is (\(wrong) wrong)", wrong == 0)
+        check("an open app only stays in My Dock when it is put between your own apps", kept == 0)
+        let ruler = DockRuler(size: 48)
+        check("without apps of your own, or an icon that is gone, nothing moves", ruler.moved(open, open[1].id, to: 0) == open && ruler.moved(all, "gone", to: 0) == all)
+        // An app that is away for now has no tile, and keeps its place in the list.
+        let seen = own.filter { $0.path != "/b.app" }
+        for from in seen.indices { for to in seen.indices {
+            var order = seen
+            order.insert(order.remove(at: from), at: to)
+            let new = MyDock.entries(entries, with: order, moved: seen[from].id, as: seen[from].entry!)
+            if Set(new.map(\.id)) != Set(entries.map(\.id)) || new.filter({ $0.path != "/b.app" }).map(\.id.uuidString) != order.map(\.id) { lost += 1 }
+        } }
+        check("dragging never loses an app, also not one that is away for now", lost == 0)
+        let spot = ruler.spots(own).tiles[4]
+        check("a label can be dragged too, above the bar there is nothing", ruler.grab(along: (spot.lowerBound + spot.upperBound) / 2, across: 20, in: own) == 4 && ruler.grab(along: 60, across: 200, in: own) == nil)
+    }
+
     private static func dockMouse() {
         func app(_ n: Int) -> DockTile { DockTile(id: "\(n)", entry: nil, path: "/a\(n).app", name: "App \(n)") }
         var holes = 0, misses = 0, longest = 0.0
@@ -202,6 +254,7 @@ enum SelfTest {
         check("a space lights nothing up", ruler.tile(along: ruler.spots(three).tiles[1].lowerBound + 10, across: 10, in: three, holds: false) == nil)
         check("above the bar is gone, unless an icon already sticks out there", ruler.tile(along: 30, across: ruler.thickness + 10, in: three, holds: false) == nil
               && ruler.tile(along: 30, across: ruler.thickness + 10, in: three, holds: true) == "0" && ruler.tile(along: 30, across: ruler.thickness + 40, in: three, holds: true) == nil)
+        carrying()
         let window = NSRect(x: 396, y: 2, width: 720, height: 144), bar = MyDock.bar(in: window, edge: .bottom, length: 500, thickness: 70)
         check("the bar is smaller than its window: beside and above it My Dock may hide", !bar.contains(NSPoint(x: 756, y: 120)) && !bar.contains(NSPoint(x: 420, y: 30)) && bar.contains(NSPoint(x: 756, y: 30)))
 

@@ -230,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if CommandLine.arguments.contains("--smooth-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SmoothTest.run() } }
         if CommandLine.arguments.contains("--find-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.findEverything() } }
         // From a timer: the test waits, and the main queue has to go on meanwhile.
+        if CommandLine.arguments.contains("--carry-test") { Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in StressTest.carry() } }
         if CommandLine.arguments.contains("--mouse-test") { Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in StressTest.mouse() } }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif

@@ -50,7 +50,7 @@ enum Translations {
         "By kind, with names": "Per soort, met namen",
         "By name": "Op naam",
         "Creative": "Creatief",
-        "Drag to change the order, also of Finder and the Trash. You can also drop apps on My Dock itself.": "Sleep om de volgorde te veranderen, ook van Finder en de Prullenmand. Je kunt apps ook op Mijn Dock zelf neerzetten.",
+        "Drag to change the order, here or on My Dock itself, also of Finder and the Trash. You can drop apps there too.": "Sleep om de volgorde te veranderen, hier of op Mijn Dock zelf, ook van Finder en de Prullenmand. Je kunt er ook apps neerzetten.",
         "Drop files on it to throw them away": "Zet er bestanden op om ze weg te gooien",
         "Empty: tick something to keep.": "Leeg: vink iets aan om te houden.",
         "Fun": "Plezier",
