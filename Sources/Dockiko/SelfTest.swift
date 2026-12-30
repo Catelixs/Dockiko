@@ -1200,6 +1200,26 @@ enum SelfTest {
         check("a folder with something of yours in it always stays", files.fileExists(atPath: letter.path)
               && files.fileExists(atPath: root.appendingPathComponent("Not ours").path) && files.fileExists(atPath: away.path))
 
+        // From the side: another spelling of é, an icon that is a link or a folder, and a locked folder.
+        let accent = UUID(), trick = UUID(), locked = UUID()
+        try? files.createDirectory(atPath: root.appendingPathComponent(accent.uuidString).path + "/Cafe\u{301}", withIntermediateDirectories: true)
+        check("é written in two ways is one folder", store.keep(accent, name: "Caf\u{e9}") != nil && names(accent).count == 1)
+        let tricky = store.keep(trick, name: "Groep")!, secret = away.appendingPathComponent("secret.txt")
+        try? Data("geheim".utf8).write(to: secret)
+        try? files.createSymbolicLink(at: tricky.appendingPathComponent(GroupFolders.iconFile), withDestinationURL: secret)
+        check("a link that says it is the icon is not one", !GroupFolders.hasIcon(tricky))
+        store.clean(keeping: [id, inProfile, inCopy, accent], files: [copy])
+        check("cleaning up never follows that link", (try? Data(contentsOf: secret)) == Data("geheim".utf8) && names(trick).isEmpty)
+        let iconFolder = store.keep(trick, name: "Groep")!.appendingPathComponent(GroupFolders.iconFile)
+        try? files.createDirectory(at: iconFolder, withIntermediateDirectories: true)
+        try? Data("x".utf8).write(to: iconFolder.appendingPathComponent("x"))
+        store.clean(keeping: [], files: [copy])
+        check("a folder that is called like the icon stays, with what is in it", files.fileExists(atPath: iconFolder.appendingPathComponent("x").path))
+        let shut = store.keep(locked, name: "Dicht")!
+        try? files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: shut.deletingLastPathComponent().path)
+        check("a locked folder keeps its old name, and still counts", store.keep(locked, name: "Open")?.lastPathComponent == "Dicht")
+        try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shut.deletingLastPathComponent().path)
+
         // Ids: your own profile keeps them, a file from someone else never.
         let group = DockEntry.folder("Werk", ["/Applications/A.app"])
         var my = MyDockSettings()

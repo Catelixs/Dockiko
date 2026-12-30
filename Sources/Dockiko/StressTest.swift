@@ -251,27 +251,43 @@ enum StressTest {
             else { Trying.shared.enter(.init(id: "open \(open.rawValue)", text: "", show: .open) { $0.openEffect = open }) }
             if n == 199 { Trying.shared.leave(Trying.shared.offer?.id ?? "") }
         }
+        // Groups have a folder on the disk: typing a name letter by letter, groups that come and go, and icons that change meanwhile.
+        repeatStep("groups renamed, added and removed 300 times", 300) { n in
+            settings.change { prefs in
+                let groups = prefs.myDock.entries.indices.filter { prefs.myDock.entries[$0].isFolder }
+                if groups.count < 20 { prefs.myDock.entries.append(.folder("G\(n)", ["/System/Applications/Chess.app"])) }
+                else if n % 10 == 9 { prefs.myDock.entries.remove(at: groups[n % groups.count]) }
+                else { prefs.myDock.entries[groups[n % groups.count]].name = String("Werk/thuis: \(n) é".prefix(n % 17)) }
+            }
+            if n % 7 == 0 { IconWatch.shared.changed() }
+            if n % 50 == 0 { GroupIcons.shared.folder(of: settings.values.myDock.entries.first(where: \.isFolder)?.id ?? UUID()) { _ in } }
+        }
         repeatStep("undo and redo 200 times", 200) { n in n % 5 < 3 ? settings.undo() : settings.redo() }
         repeatStep("200 apps in My Dock", 1) { _ in
             let apps = AppIndex.read().prefix(200).map(\.path)
-            settings.change { $0.myDock.isOn = true; $0.myDock.entries = apps.map(DockEntry.app) }
+            settings.change { $0.myDock.isOn = true; $0.myDock.entries = apps.dropLast(20).map(DockEntry.app) + (0..<20).map { .folder("Groep \($0)/x") } }
         }
         // The same steps three times: memory that keeps growing each round is a leak, one step up is a cache.
         let oneRound = steps
         steps = []
-        for round in 1...3 {
+        let rounds = Int(ProcessInfo.processInfo.environment["DOCKIKO_STRESS_ROUNDS"] ?? "") ?? 3
+        for round in 1...max(1, rounds) {
             steps += oneRound
             steps.append(("round \(round)", { print("after round \(round): \(memory()) MB") }))
         }
-        var index = 0
+        var index = 0, spent: [String: Double] = [:], since = Date(), name = ""
         let start = Date()
         func next() {
+            if !name.isEmpty { spent[name, default: 0] += Date().timeIntervalSince(since) }
+            since = Date()
+            name = index < steps.count ? steps[index].0.replacingOccurrences(of: #" \d+/\d+$"#, with: "", options: .regularExpression) : ""
             guard index < steps.count else {
                 Search.shared.hide()
                 // Let everything that was scheduled finish, then measure.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                     let last = memory()
                     print("steps: \(steps.count) in \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+                    for (what, seconds) in spent.sorted(by: { $0.value > $1.value }).prefix(8) { print("  \(String(format: "%.1f", seconds)) s: \(what)") }
                     print("memory: \(first) MB → \(last) MB")
                     print("My Dock tiles: \(MyDock.shared.tiles.count), icon size: \(MyDock.shared.size)")
                     let folders = settings.values.myDock.entries.filter(\.isFolder)
@@ -285,6 +301,11 @@ enum StressTest {
                     let t0 = Date()
                     _ = Places.items(in: big.path)
                     print("reading a folder of 1000 files: \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+                    let store = GroupFolders(root: AppInfo.home.appendingPathComponent("Groups"))
+                    var seenGroups = Set<UUID>()
+                    let groups = settings.values.myDock.entries.filter { $0.isFolder && seenGroups.insert($0.id).inserted }
+                    let wrong = groups.filter { store.folder(of: $0.id)?.lastPathComponent != GroupFolders.safeName($0.name) }
+                    print("folders of the \(groups.count) groups right on the disk: \(wrong.isEmpty)\(wrong.isEmpty ? "" : " WRONG: \(wrong.map(\.name))")")
                     print("stress test done")
                     if ProcessInfo.processInfo.environment["DOCKIKO_STRESS_STAY"] == nil { exit(0) }
                 }
