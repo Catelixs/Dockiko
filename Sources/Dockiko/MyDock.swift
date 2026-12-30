@@ -619,8 +619,17 @@ final class MyDock: ObservableObject {
     private var hoverWatch: Timer?
     #if DEBUG
     /// Pictures for the GitHub page (`--hover`): the icon stays "under the mouse" wherever the real mouse is.
-    var pinsHover = false
+    /// `--no-mouse`: the real mouse does nothing at all.
+    var pinsHover = CommandLine.arguments.contains("--no-mouse")
+    /// `--mouse-test`: only the mouse of the test counts.
+    var testMouse: NSPoint?
     #endif
+    private var mousePlace: NSPoint {
+        #if DEBUG
+        if let testMouse { return testMouse }
+        #endif
+        return NSEvent.mouseLocation
+    }
     /// While a name shows, a few times a second: is the mouse still over My Dock? If not, the name goes, also when
     /// the "mouse left" message never came.
     private func watchHover() {
@@ -630,8 +639,8 @@ final class MyDock: ObservableObject {
             #if DEBUG
             if self.pinsHover { return }
             #endif
-            let mouse = NSEvent.mouseLocation
-            if !self.panels.values.contains(where: { $0.frame.contains(mouse) }) { self.hovered = nil }
+            let mouse = self.mousePlace
+            if !self.isOverBar(mouse) { self.hovered = nil }
         }
         hoverWatch?.tolerance = 0.05
     }
@@ -661,8 +670,11 @@ final class MyDock: ObservableObject {
             })
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.place()
+            // Also after ⌥⌘D: whether the Dock of macOS hides now decides where My Dock goes.
+            RealDock.shared.reload()
+            self?.placeSoon()
         })
+        RealDock.shared.whenBack = { [weak self] in self?.placeSoon() }
         // Nobody can reach the edge while the screens sleep: the mouse watch rests until they wake.
         observers.append(center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.stopWatchingEdge()
@@ -674,7 +686,7 @@ final class MyDock: ObservableObject {
         // Full screen comes and goes with a change of Space or of the app in front.
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.lookForFullScreen() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.lookForFullScreen(); self?.place() }
             })
         }
         // The shortcut for My Dock: only one you chose, never in a test copy.
@@ -746,11 +758,7 @@ final class MyDock: ObservableObject {
         let real = RealDock.shared
         if new.isOn && new.hidesRealDock {
             if new.realHidingBefore == nil, !AppInfo.isTest {
-                var before = real.hiding
-                // An older version hid it and only kept auto-hide; the wait was never changed then.
-                if let old = new.oldAutohideBefore { before.autohide = old }
-                // Left hidden by an earlier Dockiko that could not put it back: then "before" is the normal wait.
-                if before.isForMyDock { before = RealHiding(autohide: false, delay: nil) }
+                let before = Self.before(real.hiding, old: new.oldAutohideBefore, known: lastBefore)
                 DispatchQueue.main.async { self.settings.changeQuietly { $0.myDock.realHidingBefore = before; $0.myDock.oldAutohideBefore = nil } }
             }
             // Hiding kept by an older version did not know about windows made small: then that stays as it is.
@@ -759,6 +767,7 @@ final class MyDock: ObservableObject {
             // The wait read now may be My Dock's own long one: that is never how it was.
             let before = new.realHidingBefore ?? RealHiding(autohide: new.oldAutohideBefore ?? false,
                                                             delay: AppInfo.isTest ? nil : real.hiding.delay.flatMap { $0 < 100 ? $0 : nil })
+            lastBefore = before
             changeRealDock(before)
             DispatchQueue.main.async { self.settings.changeQuietly { $0.myDock.oldAutohideBefore = nil; $0.myDock.realHidingBefore = nil } }
         } else if pendingWish?.isForMyDock == true {
@@ -768,6 +777,19 @@ final class MyDock: ObservableObject {
         }
         let hides = new.isOn && new.hidesRealDock
         if real.myDockHides != hides { real.myDockHides = hides }
+    }
+
+    /// How the real Dock was when My Dock last gave its place back.
+    private var lastBefore: RealHiding?
+
+    /// How the real Dock is before My Dock hides it. Off and on again quickly: the real Dock is not back yet and still has
+    /// My Dock's own hiding, so what was `known` counts, or its own auto-hide would be lost for good.
+    static func before(_ now: RealHiding, old: Bool?, known: RealHiding?) -> RealHiding {
+        var before = now
+        // An older version hid it and only kept auto-hide; the wait was never changed then.
+        if let old { before.autohide = old }
+        // Left hidden by an earlier Dockiko that could not put it back: then "before" is the normal wait.
+        return before.isForMyDock ? known ?? RealHiding(autohide: false, delay: nil) : before
     }
 
     private var pendingRealDock: DispatchWorkItem?
@@ -896,7 +918,7 @@ final class MyDock: ObservableObject {
         guard options.isOn, !screens.isEmpty else { return }
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let own = ProcessInfo.processInfo.processIdentifier
-        let full = screens.contains { Self.fillsScreen($0.frame, windows: windows, own: own) }
+        let full = screens.contains { Self.fillsScreen($0.frame, windows: windows, own: own, notch: $0.safeAreaInsets.top) }
         guard full != inFullScreen else { return }
         inFullScreen = full
         watchEdge(slidesAway)
@@ -904,14 +926,16 @@ final class MyDock: ObservableObject {
     }
 
     /// A normal window (layer 0) of another app exactly as big as the screen, menu bar included: only full screen does that.
-    static func fillsScreen(_ frame: NSRect, windows: [[String: Any]], own: Int32, mainTop: Double? = nil) -> Bool {
+    /// Beside a notch, full screen starts one point below it, while a window made as big as possible starts right at it.
+    static func fillsScreen(_ frame: NSRect, windows: [[String: Any]], own: Int32, mainTop: Double? = nil, notch: Double = 0) -> Bool {
         windows.contains { window in
             guard (window[kCGWindowLayer as String] as? Int) == 0, (window[kCGWindowOwnerPID as String] as? Int32) != own,
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
             // Window places count from the top left of the main screen, the screen frame from the bottom left.
             let top = (mainTop ?? NSScreen.screens.first?.frame.maxY ?? frame.maxY) - frame.maxY
-            return abs(rect.width - frame.width) < 1 && abs(rect.height - frame.height) < 1 && abs(rect.minX - frame.minX) < 1 && abs(rect.minY - top) < 1
+            guard abs(rect.width - frame.width) < 1, abs(rect.minX - frame.minX) < 1, abs(rect.maxY - top - frame.height) < 1 else { return false }
+            return abs(rect.minY - top) < 1 || notch > 0 && abs(rect.minY - top - notch - 1) < 0.6
         }
     }
 
@@ -952,7 +976,7 @@ final class MyDock: ObservableObject {
             self.lookOften()
         }
         edgeWatch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self, NSEvent.mouseLocation != self.lastMouse else { return }
+            guard let self, self.mousePlace != self.lastMouse else { return }
             self.lookOften()
             self.checkMouse()
         }
@@ -971,7 +995,7 @@ final class MyDock: ObservableObject {
         if Date().timeIntervalSince(lastCheck) > 0.3 { leftAt = nil }
         lastCheck = Date()
         guard !panels.isEmpty else { return }
-        let mouse = NSEvent.mouseLocation
+        let mouse = mousePlace
         if mouse != lastMouse { (lastMouse, stillSince) = (mouse, nil) }
         // The mouse at the very edge, below the bar: the bar starts a few points above the edge, so without this
         // it would count as gone, slide away, and come up again at once, over and over.
@@ -984,7 +1008,7 @@ final class MyDock: ObservableObject {
             let since = stillSince ?? Date()
             stillSince = since
             if Self.mayRest(tucked: tucked, stillFor: Date().timeIntervalSince(since)) { restUntilMouseMoves() }
-        } else if atEdge || panels.values.contains(where: { $0.frame.contains(mouse) }) || hovered != nil || moving != nil {
+        } else if atEdge || isOverBar(mouse) || hovered != nil || moving != nil {
             leftAt = nil
         } else if let leftAt {
             if Date().timeIntervalSince(leftAt) > 0.6 { setTucked(true) }
@@ -1028,16 +1052,6 @@ final class MyDock: ObservableObject {
         panel.contentView = nil
     }
 
-    /// How long one tile is along the edge: an icon, half an icon of empty space, or a thin line.
-    static func length(of tile: DockTile, size: Double) -> Double {
-        switch tile.entry?.space {
-        case .space: return size * 0.5
-        case .line: return 2
-        case .label: return labelWidth(tile.entry?.name ?? "", size: size)
-        case nil: return size
-        }
-    }
-
     static func labelFont(size: Double) -> Double { min(14, max(9, size * 0.24)) }
 
     /// How wide a label is: its text, at least half an icon. Measured, so the bar knows its length.
@@ -1048,16 +1062,29 @@ final class MyDock: ObservableObject {
     }
 
     /// Length of the bar along the edge, without magnification.
-    static func barLength(tiles: [DockTile], size: Double, spacing: Double = 0.18) -> Double {
-        let gap = size * spacing
-        return tiles.reduce(0) { $0 + length(of: $1, size: size) + gap } + Double(tiles.filter(\.lineBefore).count) * (gap + 2) + size * 0.5
+    static func barLength(tiles: [DockTile], size: Double, spacing: Double = 0.18) -> Double { DockRuler(size: size, spacing: spacing).spots(tiles).length }
+
+    /// The chosen size, or smaller so the whole bar (and a magnified icon) fits. Names have a smallest size of their
+    /// own, so one step is not always enough.
+    static func fitted(tiles: [DockTile], ruler: DockRuler, room: Double) -> Double {
+        var ruler = ruler
+        for _ in 0..<12 {
+            let needed = ruler.spots(tiles).length + ruler.size * 1.4
+            guard needed > room, ruler.size > 14 else { break }
+            ruler.size = max(14, min(ruler.size - 1, (ruler.size * room / needed).rounded(.down)))
+        }
+        return ruler.size
     }
 
-    /// The chosen size, or smaller so the whole bar (and a magnified icon) fits.
     static func fitted(tiles: [DockTile], size: Double, room: Double, spacing: Double = 0.18) -> Double {
-        let needed = barLength(tiles: tiles, size: size, spacing: spacing) + size * 1.4
-        guard needed > room, needed > 0 else { return size }
-        return max(14, (size * room / needed).rounded(.down))
+        fitted(tiles: tiles, ruler: DockRuler(size: size, spacing: spacing), room: room)
+    }
+
+    /// The part of the screen My Dock may use. macOS sometimes keeps room for its own Dock a while after that one went
+    /// away, without a word when it gives it back: My Dock then floated high above the edge. So a Dock that hides gets none.
+    static func room(_ frame: NSRect, visible: NSRect, dockHides: Bool) -> NSRect {
+        guard dockHides else { return visible }
+        return NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: visible.maxY - frame.minY)
     }
 
     /// At the middle of the edge, above (or next to) the real Dock when that one is visible.
@@ -1084,15 +1111,18 @@ final class MyDock: ObservableObject {
         }
         guard !keyed.isEmpty else { return }
         // One size for all, so the Docks look alike: the one that fits on the smallest screen.
+        let hides = RealDock.shared.current.autohide, ruler = DockRuler(o, size: o.iconSize)
         let size = keyed.map { _, screen in
-            Self.fitted(tiles: tiles, size: o.iconSize, room: (o.edge == .bottom ? screen.visibleFrame.width : screen.visibleFrame.height) - 40, spacing: o.spacing)
+            let room = Self.room(screen.frame, visible: screen.visibleFrame, dockHides: hides)
+            return Self.fitted(tiles: tiles, ruler: ruler, room: (o.edge == .bottom ? room.width : room.height) - 40)
         }.min() ?? o.iconSize
+        let length = DockRuler(o, size: size).spots(tiles).length
         if size != self.size { self.size = size }
         for (key, screen) in keyed {
-            let visible = screen.visibleFrame
+            let visible = Self.room(screen.frame, visible: screen.visibleFrame, dockHides: hides)
             // Room for the magnified icons and their name; that part is see-through and clicks go through it.
             // In steps: another size for the window costs a lot, and a slider would ask for one at every point it moves.
-            let along = min(Self.stepped(Self.barLength(tiles: tiles, size: size, spacing: o.spacing) + size * 1.4 + 60, 120), (o.edge == .bottom ? visible.width : visible.height))
+            let along = min(Self.stepped(length + size * 1.4 + 60, 120), (o.edge == .bottom ? visible.width : visible.height))
             let across = Self.stepped(size * 1.59 + 46 + (o.showsNames ? size * 0.16 + Self.nameHeight(size: size, dots: o.dots) : o.dots.room(size: size)), 24)
             var frame: NSRect
             switch o.edge {
@@ -1105,12 +1135,57 @@ final class MyDock: ObservableObject {
                 if panel.frame != frame { panel.setFrame(frame, display: false) }
             } else {
                 let panel = DockPanel()
-                panel.contentView = PlainHosting(rootView: DockBar(dock: self, settings: settings, screen: key))
+                panel.contentView = DockRoom(PlainHosting(rootView: DockBar(dock: self, settings: settings, screen: key)), screen: key)
                 panel.setFrame(frame, display: false)
                 panel.ignoresMouseEvents = tucked
                 panels[key] = panel
                 panel.orderFrontRegardless()
             }
+        }
+    }
+
+    /// The Dock of macOS came back or went away: macOS tells the new room a moment later, or not at all.
+    func placeSoon() {
+        for wait in [0.0, 0.5, 1.5, 4] { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.place() } }
+    }
+
+    // MARK: The mouse
+
+    /// The mouse is somewhere in the window of My Dock.
+    func mouse(at point: NSPoint, in room: NSSize, screen: String) {
+        #if DEBUG
+        if pinsHover { return }
+        #endif
+        guard !tucked else { return }
+        let o = options, ruler = DockRuler(o, size: size), half = ruler.spots(tiles).length / 2
+        // The bar is 4 points from the edge of its window; from the top at the left and right.
+        let along = o.edge == .bottom ? point.x - room.width / 2 + half : room.height / 2 - point.y + half
+        let across = (o.edge == .bottom ? point.y : o.edge == .left ? point.x : room.width - point.x) - 4
+        let found = ruler.tile(along: along, across: across, in: tiles, holds: hovered != nil && hoverScreen == screen)
+        guard let found else { return mouseLeft(screen) }
+        if hoverScreen != screen { hoverScreen = screen }
+        guard hovered != found else { return }
+        hovered = found
+        // Ready before the right-click: the recent files of this app.
+        if let path = tiles.first(where: { $0.id == found })?.path { RecentFiles.shared.refresh(path) }
+    }
+
+    func mouseLeft(_ screen: String) { if hovered != nil, hoverScreen == screen { hovered = nil } }
+
+    /// Where the bar itself is on the screen: its window is bigger, with room for icons that grow and their names.
+    static func bar(in window: NSRect, edge: DockEdge, length: Double, thickness: Double) -> NSRect {
+        switch edge {
+        case .bottom: return NSRect(x: window.midX - length / 2, y: window.minY, width: length, height: thickness + 4)
+        case .left: return NSRect(x: window.minX, y: window.midY - length / 2, width: thickness + 4, height: length)
+        case .right: return NSRect(x: window.maxX - thickness - 4, y: window.midY - length / 2, width: thickness + 4, height: length)
+        }
+    }
+
+    /// The mouse is over a bar, or over an icon that sticks out of it.
+    private func isOverBar(_ mouse: NSPoint) -> Bool {
+        let ruler = DockRuler(options, size: size), length = ruler.spots(tiles).length, extra = hovered == nil ? 0 : size * 0.55
+        return panels.values.contains {
+            Self.bar(in: $0.frame, edge: options.edge, length: length + extra * 2, thickness: ruler.thickness + extra).insetBy(dx: -6, dy: -6).contains(mouse)
         }
     }
 
@@ -1311,16 +1386,16 @@ struct DockBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let o = settings.values.myDock, size = dock.size, pad = size * 0.16
+        let o = settings.values.myDock, size = dock.size
         let vertical = o.edge != .bottom
         let dark = DockBackground.isDark(o.theme)
         let alignment: Alignment = o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing
         let names = o.showsNames ? MyDock.nameHeight(size: size, dots: o.dots) : 0
         // At the edge of the screen the mark needs its room; with names it sits between icon and name.
-        let outside = o.showsNames ? pad : o.dots.room(size: size)
+        let outside = o.showsNames ? size * 0.16 : o.dots.room(size: size)
         // How wide one tile is with its name; at the left or right the bar is that wide, at the bottom that much higher.
         let column = o.showsNames ? size * (1 + o.spacing) - 2 : size
-        let thickness = vertical ? max(size, column) + pad + outside : size + pad + outside + names
+        let thickness = DockRuler(o, size: size).thickness
         let content = Group {
             ForEach(Array(dock.tiles.enumerated()), id: \.element.id) { index, tile in
                 if tile.lineBefore {
@@ -1394,7 +1469,7 @@ struct SpaceView: View {
     var column: Double?
 
     var body: some View {
-        let along = MyDock.length(of: tile, size: size)
+        let along = DockRuler(size: size).length(of: tile)
         let across = column ?? size
         Group {
             if kind == .label {
@@ -1492,11 +1567,6 @@ struct TileView: View {
                 }
             }
             .contentShape(Rectangle())
-            .onHover { inside in
-                if inside { dock.hoverScreen = screen; dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }
-                // Ready before the right-click: the recent files of this app.
-                if inside, let path = tile.path { RecentFiles.shared.refresh(path) }
-            }
             .onTapGesture { dock.click(tile) }
             .onDrop(of: [.fileURL], isTargeted: Binding(get: { dock.hovered == tile.id }, set: { inside in
                 if inside { dock.hoverScreen = screen; dock.hovered = tile.id } else if dock.hovered == tile.id { dock.hovered = nil }

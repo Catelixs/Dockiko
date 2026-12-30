@@ -408,7 +408,7 @@ struct WelcomeBar: View {
         HStack(spacing: 10) {
             Text(L("Ready? You can change all of this later.")).font(.callout)
             Spacer()
-            Button(L("Done")) { settings.changeQuietly { $0.knowsBasics = true } }.keyboardShortcut(.defaultAction)
+            Button(L("Done")) { settings.endWelcome() }.keyboardShortcut(.defaultAction)
         }
         .padding(.horizontal, 24).padding(.vertical, 12)
         .background(.regularMaterial)

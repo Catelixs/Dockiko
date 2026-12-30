@@ -400,6 +400,8 @@ final class Search: ObservableObject {
         guard isVisible else { return }
         isVisible = false
         appearing = false
+        // Closed right after typing: the files would still be looked for.
+        pending?.cancel()
         fileQuery?.stop()
         fileQuery = nil
         isLooking = false
@@ -416,7 +418,7 @@ final class Search: ObservableObject {
         // No screen at all (a lid closed, a screen being changed): stay where it is, never crash.
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame, my = settings.values.myDock
-        let above = my.isOn && my.edge == .bottom && !my.autoHides ? my.iconSize + my.iconSize * 0.32 + 14 : 40
+        let above = my.isOn && my.edge == .bottom && !my.autoHides ? DockRuler(my, size: MyDock.shared.size).thickness + 14 : 40
         let width = min(660.0, visible.width - 40), height = min(520.0, visible.height - above - 20)
         panel.setFrame(NSRect(x: visible.midX - width / 2, y: visible.minY + above, width: width, height: height).integral, display: true)
     }

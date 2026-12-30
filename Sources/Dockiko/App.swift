@@ -93,6 +93,8 @@ final class ViewState: ObservableObject {
 
     /// Goes to a page, and a part of it.
     func show(_ tab: AppTab, _ section: AppSection? = nil) {
+        // Who goes somewhere else is done with the welcome; it would also hide a setting that was searched for.
+        if tab != .myDock || section != nil { AppSettings.shared.endWelcome() }
         self.tab = tab
         if let section, tab.sections.contains(section) { self.section = section }
         scrollTo = nil
@@ -139,6 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         // Someone new starts with a Dock like the one of macOS. Who already uses Dockiko keeps the look they have.
         if settings.isFirstStart { settings.changeQuietly { DockLook.start(&$0.myDock, like: RealDock.shared.current) } }
+        // The welcome is for the first time only, not for who already has a My Dock and never pressed Done.
+        else if settings.values.myDock.isFilled { settings.endWelcome() }
         MyDock.shared.start()
         Search.shared.start()
         // Profiles that switch by themselves: never in a test copy, where it could follow the apps of the person testing.
@@ -224,6 +228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         if CommandLine.arguments.contains("--smooth-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SmoothTest.run() } }
         if CommandLine.arguments.contains("--find-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.findEverything() } }
+        // From a timer: the test waits, and the main queue has to go on meanwhile.
+        if CommandLine.arguments.contains("--mouse-test") { Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in StressTest.mouse() } }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
@@ -278,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func windowWillClose(_ notification: Notification) {
         guard (notification.object as? NSWindow) === window else { return }
+        settings.endWelcome()
         // Without the window there is nothing to keep in memory.
         window?.contentView = nil
         window = nil

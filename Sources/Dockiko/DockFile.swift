@@ -33,9 +33,11 @@ struct DockFile: Codable, Equatable {
     var borderColour: UInt32?
     var glass: DockGlass
     var glassTint: UInt32?
+    /// Nil in a file from before 0.2.0: then it moves as it did.
+    var movement: Movement?
 
     init(_ my: MyDockSettings) {
-        (glass, glassTint) = (my.glass, my.glassTint)
+        (glass, glassTint, movement) = (my.glass, my.glassTint, my.movement)
         (own, autoHides) = (my.own, my.autoHides)
         (opacity, roundness, spacing, dots, shadow, showsNames) = (my.opacity, my.roundness, my.spacing, my.dots, my.shadow, my.showsNames)
         (blur, border, borderColour, hover) = (my.blur, my.border, my.borderColour, my.hover)
@@ -71,6 +73,7 @@ struct DockFile: Codable, Equatable {
         borderColour = c.value(.borderColour, nil as UInt32?)
         glass = c.value(.glass, d.glass)
         glassTint = c.value(.glassTint, nil as UInt32?)
+        movement = c.value(.movement, nil as Movement?)
     }
 
     enum Problem: Error { case notADock, tooBig }
@@ -110,6 +113,7 @@ struct DockFile: Codable, Equatable {
         my.edge = edge
         my.iconSize = iconSize.isFinite ? min(max(iconSize, MyDockSettings.sizes.lowerBound), MyDockSettings.sizes.upperBound) : my.iconSize
         my.magnifies = magnifies
+        if let movement { my.movement = movement }
         my.hover = hover
         my.openEffect = openEffect
         my.showsRunning = showsRunning

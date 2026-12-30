@@ -196,6 +196,9 @@ final class AppSettings: ObservableObject {
         values = copy
     }
 
+    /// The welcome is seen: from now on the page My Dock shows its settings.
+    func endWelcome() { if !values.knowsBasics { changeQuietly { $0.knowsBasics = true } } }
+
     private var history = SettingsHistory()
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false

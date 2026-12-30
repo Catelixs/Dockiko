@@ -210,6 +210,8 @@ final class RealDock: ObservableObject {
 
     let domain: PreferenceDomain
     let backupFile: URL
+    /// Runs when the Dock is back after a restart.
+    var whenBack: () -> Void = {}
     /// Restarts the Dock so it reads its settings again. The self-test only counts.
     private let restart: () -> Void
 
@@ -402,6 +404,7 @@ final class RealDock: ObservableObject {
             self.draft = RealDockValues { self.domain.read($0) }
             self.reload()
             self.draft = self.current
+            self.whenBack()
         }
         // The self-test has no run loop: there everything happens at once.
         if AppInfo.isTest {

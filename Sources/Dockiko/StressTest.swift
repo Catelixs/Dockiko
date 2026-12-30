@@ -64,6 +64,49 @@ enum StressTest {
         print("click on Undo: \(settings.values.myDock.theme == theme ? "undone" : "NOTHING HAPPENED: \(settings.canUndo) \(String(describing: window.contentView?.hitTest(NSPoint(x: 60, y: window.frame.height - 87))))")")
     }
 
+    /// `--mouse-test`: moves of the mouse made inside the program (never the real one) along My Dock, at every side.
+    static func mouse() {
+        guard AppInfo.isTest else { print("mouse test needs DOCKIKO_HOME"); exit(2) }
+        let dock = MyDock.shared, settings = AppSettings.shared
+        dock.testMouse = NSPoint(x: -5000, y: -5000)
+        settings.change { $0.myDock.isOn = true }
+        func wait(_ seconds: Double) { let end = Date().addingTimeInterval(seconds); while Date() < end { if let e = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(e) } } }
+        for edge in DockEdge.allCases {
+            settings.change { $0.myDock.edge = edge }
+            wait(1)
+            guard let panel = NSApp.windows.first(where: { $0 is DockPanel && $0.isVisible }) else { continue }
+            let long = edge == .bottom ? panel.frame.width : panel.frame.height, half = DockRuler(settings.values.myDock, size: dock.size).spots(dock.tiles).length / 2
+            var seen: [String] = [], gone = 0, was: String?
+            // Sliding away by itself: away without the mouse, back at the edge, and away again after the round.
+            let hides = dock.slidesAway, frame = panel.frame, all = panel.screen?.frame ?? frame
+            func place(_ away: Bool) -> NSPoint {
+                switch edge {
+                case .bottom: return NSPoint(x: frame.midX, y: away ? frame.minY + 500 : all.minY)
+                case .left: return NSPoint(x: away ? frame.minX + 500 : all.minX, y: frame.midY)
+                case .right: return NSPoint(x: away ? frame.maxX - 500 : all.maxX - 1, y: frame.midY)
+                }
+            }
+            dock.testMouse = place(true); wait(2.5)
+            let awayFirst = dock.tucked
+            dock.testMouse = place(false); wait(1.8)
+            let came = !dock.tucked
+            // Straight to the view: macOS itself only passes moves on while the real mouse is there too.
+            for step in stride(from: -half + 14, through: half - 14, by: 3) {
+                let along = long / 2 + step, across = 4 + dock.size * 0.6
+                let at = edge == .bottom ? NSPoint(x: along, y: across) : NSPoint(x: edge == .left ? across : panel.frame.width - across, y: along)
+                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { dock.testMouse = panel.convertPoint(toScreen: at); panel.contentView?.mouseMoved(with: e) }
+                wait(0.03)
+                if dock.hovered == nil && was != nil { gone += 1; print("gone at \(Int(step)) of \(Int(half)), after \(was!)") }
+                if let now = dock.hovered, now != seen.last { seen.append(now) }
+                was = dock.hovered
+            }
+            dock.testMouse = place(true); wait(2.5)
+            let awayAgain = dock.tucked
+            print("\(edge.rawValue): \(dock.tiles.count) icons, lit up in a row: \(seen.count), all gone on the way: \(gone)" + (hides ? ", away: \(awayFirst), back at the edge: \(came), away again: \(awayAgain)" : ""))
+        }
+        exit(0)
+    }
+
     static func run() {
         guard AppInfo.isTest else { print("stress test needs DOCKIKO_HOME"); exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0)

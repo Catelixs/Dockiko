@@ -35,8 +35,159 @@ enum SelfTest {
         placesAndRules(folder)
         undoing()
         testerIdeas()
+        dockMouse()
+        breaking()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
+    }
+
+    /// Always the same "random" numbers, so a failure comes back.
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64 = 20_261_230
+        mutating func next() -> UInt64 { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state }
+    }
+
+    /// Attacks: settings files with nonsense in every place, and undo after hundreds of changes of any kind.
+    private static func breaking() {
+        var dice = Dice()
+        var start = Preferences()
+        start.myDock.entries = [.app("/System/Applications/Notes.app"), .folder("F", ["/a.app"]), .spacer(.label, "L"), .trash]
+        start.myDock.match = MatchedLook(top: 1, bottom: 2, dark: true)
+        start.myDock.realHidingBefore = .forMyDock
+        (start.myDock.borderColour, start.myDock.glassTint, start.myDock.screen) = (5, 6, "x")
+        Profiles.add("P", in: &start)
+        DockLook.saveCurrent("Look", in: &start)
+        let odd: [Any] = [-1, 0, 1e300, -1e300, 9_007_199_254_740_993, "", "NaN", "\u{202E}abc", String(repeating: "é", count: 5000), true, NSNull(), [], [:], [[[]]], ["a": 1], [1, "b", NSNull()], "../../etc", "/dev/zero"]
+        func spoil(_ value: Any, _ chance: Int) -> Any {
+            if Int.random(in: 0..<100, using: &dice) < chance { return odd.randomElement(using: &dice)! }
+            if let all = value as? [String: Any] { return Dictionary(uniqueKeysWithValues: all.sorted { $0.key < $1.key }.map { ($0.key, spoil($0.value, chance)) }) }
+            if let all = value as? [Any] { return all.map { spoil($0, chance) } }
+            return value
+        }
+        let good = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(start))) as? [String: Any] ?? [:]
+        var unread = 0, outside = 0, unstable = 0
+        for n in 0..<3000 {
+            guard var broken = spoil(good, [3, 15, 40][n % 3]) as? [String: Any] else { continue }
+            if n % 7 == 0 { broken["unknown"] = odd.randomElement(using: &dice)! }
+            guard let data = try? JSONSerialization.data(withJSONObject: broken), let read = try? JSONDecoder().decode(Preferences.self, from: data) else { unread += 1; continue }
+            for my in [read.myDock] + read.profiles.map({ p in var m = read.myDock; p.dock.apply(to: &m); return m }) + read.myLooks.map({ l in var m = read.myDock; l.apply(to: &m); return m }) {
+                let ranges = [(my.iconSize, MyDockSettings.sizes), (my.opacity, MyDockSettings.opacities), (my.roundness, MyDockSettings.roundnesses), (my.spacing, MyDockSettings.spacings),
+                              (my.shadow, MyDockSettings.shadows), (my.border, MyDockSettings.borders), (my.movement.duration, Movement.durations), (my.movement.strength, Movement.strengths)]
+                if ranges.contains(where: { !$1.contains($0) }) || my.entries.count > MyDockSettings.maxEntries { outside += 1 }
+                let tiles = my.entries.map { DockTile(id: $0.id.uuidString, entry: $0, path: $0.path, name: $0.name) }
+                if !DockRuler(my, size: my.iconSize).spots(tiles).length.isFinite { outside += 1 }
+            }
+            // What was read can be written and read again, and is then the same.
+            guard let again = try? JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(read)), again == read else { unstable += 1; continue }
+        }
+        check("3000 broken settings files: all of them open (\(unread) not)", unread == 0)
+        check("3000 broken settings files: no value ever outside its range (\(outside))", outside == 0)
+        check("3000 broken settings files: saved again they stay the same (\(unstable) not)", unstable == 0)
+
+        var moves = start.myDock, other = start.myDock
+        moves.movement.curve = .bounce
+        let kept = (try? DockFile.read(DockFile(moves).data())) ?? DockFile(start.myDock)
+        kept.apply(to: &other)
+        check("a profile and a Dock file keep how My Dock moves", other.movement == moves.movement)
+        other.movement.curve = .elastic
+        let older = (try? DockFile(start.myDock).data()).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }.map { $0.filter { $0.key != "movement" } }
+        if let older, let data = try? JSONSerialization.data(withJSONObject: older) { (try? DockFile.read(data))?.apply(to: &other) }
+        check("one from an older version leaves how it moves as it is", other.movement.curve == .elastic)
+
+        // As it comes out of a file: that is what undo compares with.
+        start.myDock.realHidingBefore = RealHiding(autohide: true, delay: 0.2)
+        start = (try? JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(start))) ?? start
+        // Undo: as many steps back as forward, always exactly at the start and the end.
+        var wrongBack = 0, wrongForward = 0
+        for _ in 0..<40 {
+            var history = SettingsHistory(), now = start
+            let count = Int.random(in: 1...45, using: &dice)
+            for step in 0..<count {
+                let before = now
+                switch Int.random(in: 0..<16, using: &dice) {
+                case 0: now.myDock.theme = DockTheme.allCases.randomElement(using: &dice)!
+                case 1: now.myDock.iconSize = Double.random(in: 32...96, using: &dice)
+                case 2: now.myDock.borderColour = now.myDock.borderColour == nil ? 77 : nil
+                case 3: now.myDock.glassTint = now.myDock.glassTint == nil ? 88 : nil
+                case 4: now.myDock.entries.shuffle(using: &dice)
+                case 5: if !now.myDock.entries.isEmpty { now.myDock.entries.removeLast() }
+                case 6: now.myDock.entries.append(.folder("N\(step)", ["/b.app"]))
+                case 7: DockLook.builtIn.randomElement(using: &dice)!.apply(to: &now.myDock)
+                case 8: Profiles.add("P\(step)", in: &now)
+                case 9: if let id = now.profiles.randomElement(using: &dice)?.id { Profiles.use(id, in: &now) }
+                case 10: if let id = now.profiles.randomElement(using: &dice)?.id { Profiles.remove(id, in: &now) }
+                case 11: now.myDock.movement.curve = MoveCurve.allCases.randomElement(using: &dice)!
+                case 12: now.myDock.match = now.myDock.match == nil ? MatchedLook(top: 3, bottom: 4, dark: false) : nil; if now.myDock.match == nil && now.myDock.theme == .match { now.myDock.theme = .sun }
+                case 13: now.myDock.underMouse = HoverEffect.allCases.randomElement(using: &dice)!
+                case 14: now.search.hotKey = HotKeyChoice.allCases.randomElement(using: &dice)!
+                default: now.myDock.screen = now.myDock.screen == nil ? "y" : nil
+                }
+                if now.myDock.theme == .match && now.myDock.match == nil { now.myDock.theme = .sun }
+                history.note(nil, from: before, to: now, at: Double(step) * 5)
+            }
+            let end = now
+            while let back = history.undo(now) { now = back }
+            if now != start { wrongBack += 1 }
+            while let forward = history.redo(now) { now = forward }
+            if now != end { wrongForward += 1 }
+        }
+        check("undo after up to 45 changes of any kind: exactly the start again (\(wrongBack) of 40 not)", wrongBack == 0)
+        check("and redo: exactly the end again (\(wrongForward) of 40 not)", wrongForward == 0)
+    }
+
+    /// The mouse over My Dock, and My Dock in its place.
+    private static func dockMouse() {
+        func app(_ n: Int) -> DockTile { DockTile(id: "\(n)", entry: nil, path: "/a\(n).app", name: "App \(n)") }
+        var holes = 0, misses = 0, longest = 0.0
+        for names in [false, true] { for vertical in [false, true] { for spacing in [0.04, 0.18, 0.5] { for size in [32.0, 55.4, 96] { for count in [1, 2, 8, 20] {
+            let ruler = DockRuler(size: size, spacing: spacing, names: names, dots: .rainbow, vertical: vertical)
+            var tiles = (0..<count).map(app)
+            if count > 2 { tiles[count - 1].lineBefore = true }
+            let rest = ruler.spots(tiles)
+            for x in stride(from: 0, through: rest.length, by: rest.length / 997) {
+                guard let id = ruler.tile(along: x, across: 10, in: tiles, holds: false), let index = tiles.firstIndex(where: { $0.id == id }) else { holes += 1; continue }
+                // The icon that lights up is the one you see under the mouse once it has grown: a click opens that one.
+                let grown = ruler.spots(tiles) { HoverEffect.magnify.pose(distance: Double(abs($0 - index))).scale }
+                let seen = x + (grown.length - rest.length) / 2, spot = grown.tiles[index]
+                let edge = (index == 0 && x < rest.tiles[0].lowerBound) || (index == count - 1 && x > rest.tiles[index].upperBound)
+                let off = max(spot.lowerBound - seen, seen - spot.upperBound, 0)
+                longest = max(longest, off / size)
+                // Around the thin line before the open apps there is twice the room.
+                let line = count > 2 && index >= count - 2
+                if !edge && off > ruler.gap / (line ? 1 : 2) + 2 { misses += 1 }
+            }
+        } } } } }
+        check("the mouse along My Dock is always over an icon, also between two", holes == 0)
+        check("the icon that lights up is the one under the mouse (\(misses) not, at most \((longest * 100).rounded())% of an icon off)", misses == 0)
+        let ruler = DockRuler(size: 50, dots: .dot)
+        var three = [app(0), app(1), app(2)]
+        three[1].entry = .spacer(.space)
+        check("a space lights nothing up", ruler.tile(along: ruler.spots(three).tiles[1].lowerBound + 10, across: 10, in: three, holds: false) == nil)
+        check("above the bar is gone, unless an icon already sticks out there", ruler.tile(along: 30, across: ruler.thickness + 10, in: three, holds: false) == nil
+              && ruler.tile(along: 30, across: ruler.thickness + 10, in: three, holds: true) == "0" && ruler.tile(along: 30, across: ruler.thickness + 40, in: three, holds: true) == nil)
+        let window = NSRect(x: 396, y: 2, width: 720, height: 144), bar = MyDock.bar(in: window, edge: .bottom, length: 500, thickness: 70)
+        check("the bar is smaller than its window: beside and above it My Dock may hide", !bar.contains(NSPoint(x: 756, y: 120)) && !bar.contains(NSPoint(x: 420, y: 30)) && bar.contains(NSPoint(x: 756, y: 30)))
+
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 982), old = NSRect(x: 0, y: 76, width: 1512, height: 874)
+        check("My Dock goes to the edge once the Dock of macOS hides, also when macOS still keeps its room", MyDock.room(screen, visible: old, dockHides: true) == NSRect(x: 0, y: 0, width: 1512, height: 950))
+        check("My Dock stays above a Dock of macOS that shows", MyDock.room(screen, visible: old, dockHides: false) == old)
+        for vertical in [false, true] {
+            let tiles = (0..<16).map(app), room = vertical ? 910.0 : 1472, ruler = DockRuler(size: 60, names: true, dots: .rainbow, vertical: vertical)
+            let size = MyDock.fitted(tiles: tiles, ruler: ruler, room: room), fits = DockRuler(size: size, names: true, dots: .rainbow, vertical: vertical)
+            check("with names \(vertical ? "at the side" : "at the bottom") all apps stay on the screen", fits.spots(tiles).length + size * 1.4 <= room && size > 14)
+        }
+        let own = RealHiding(autohide: true, delay: 0.2, minimizeIntoApp: true, keepsMinimize: true)
+        check("hiding off and on again quickly keeps how the Dock of macOS was", MyDock.before(.forMyDock, old: nil, known: own) == own)
+        check("a Dock someone changed meanwhile counts as it is now", MyDock.before(own, old: nil, known: RealHiding(autohide: false, delay: nil)) == own)
+        check("left hidden by an old Dockiko: the normal Dock comes back", !MyDock.before(.forMyDock, old: nil, known: nil).autohide)
+
+        let settings = AppSettings.shared, kept = settings.values
+        defer { settings.change { $0 = kept } }
+        settings.change { $0.knowsBasics = false }
+        ViewState.shared.show(.myDock)
+        let stays = !settings.values.knowsBasics
+        ViewState.shared.show(.myDock, .icons)
+        check("the welcome never hides a setting you go to", stays && settings.values.knowsBasics)
     }
 
     /// Profiles: switching keeps changes, leaves the rest of My Dock alone, and old settings without profiles still load.
@@ -75,6 +226,12 @@ enum SelfTest {
         }
         check("a full screen app is seen", MyDock.fillsScreen(screen, windows: [window(1512, 982)], own: 99, mainTop: 982))
         check("a big window below the menu bar is no full screen", !MyDock.fillsScreen(screen, windows: [window(1512, 949)], own: 99, mainTop: 982))
+        func at(_ y: Double, _ h: Double) -> [String: Any] {
+            [kCGWindowLayer as String: 0, kCGWindowOwnerPID as String: Int32(1), kCGWindowBounds as String: ["X": 0.0, "Y": y, "Width": 1512.0, "Height": h]]
+        }
+        // Measured on a MacBook with a notch of 32 points: a real full screen window, and one made as big as possible.
+        check("full screen beside a notch is seen", MyDock.fillsScreen(screen, windows: [at(33, 949)], own: 99, mainTop: 982, notch: 32))
+        check("as big as possible beside a notch is no full screen", !MyDock.fillsScreen(screen, windows: [at(32, 950)], own: 99, mainTop: 982, notch: 32))
         check("the menu bar or Dockiko itself is no full screen", !MyDock.fillsScreen(screen, windows: [window(1512, 982, layer: 25), window(1512, 982, pid: 99)], own: 99, mainTop: 982))
 
         my.hovered = "a tile that is gone"
@@ -631,8 +788,8 @@ enum SelfTest {
         let tiles = [DockTile(id: "a", name: "A"), DockTile(id: "s", entry: .spacer(.space), name: ""), DockTile(id: "l", entry: .spacer(.line), name: ""),
                      DockTile(id: "t", entry: .spacer(.label, "Work"), name: "")]
         let length = MyDock.barLength(tiles: tiles, size: 40, spacing: 0.2)
-        check("a space is half an icon, a line thin, a label as wide as its name", MyDock.length(of: tiles[1], size: 40) == 20 && MyDock.length(of: tiles[2], size: 40) == 2
-              && MyDock.length(of: tiles[3], size: 40) >= 20 && MyDock.length(of: tiles[3], size: 40) <= 160 && length > 40 + 20 + 2)
+        check("a space is half an icon, a line thin, a label as wide as its name", DockRuler(size: 40).length(of: tiles[1]) == 20 && DockRuler(size: 40).length(of: tiles[2]) == 2
+              && DockRuler(size: 40).length(of: tiles[3]) >= 20 && DockRuler(size: 40).length(of: tiles[3]) <= 160 && length > 40 + 20 + 2)
         check("a very long label never makes the bar endless", MyDock.labelWidth(String(repeating: "W", count: 500), size: 40) == 160)
         check("more room between icons makes the bar longer", MyDock.barLength(tiles: tiles, size: 40, spacing: 0.5) > length)
         settings.change { $0.myDock.entries = [.app("/System/Applications/Notes.app")] }
