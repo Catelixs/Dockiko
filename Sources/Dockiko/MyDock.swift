@@ -315,6 +315,8 @@ struct MyDockSettings: Codable, Equatable {
 /// Names and icons of apps, kept so the bar does not ask the disk again and again.
 enum Apps {
     private static var icons: [String: NSImage] = [:]
+    /// What an app looked like on the disk when its icon was drawn.
+    private static var marks: [String: [Int]] = [:]
 
     static func name(of path: String) -> String {
         let name = FileManager.default.displayName(atPath: path)
@@ -325,9 +327,19 @@ enum Apps {
         if let icon = icons[path] { return icon }
         // Some apps, such as Safari, are a link to the real place: without following it the icon gets an arrow.
         let icon = drawn(NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path))
-        if icons.count > 200 { icons.removeAll() }
+        if icons.count > 200 { forgetIcons() }
         icons[path] = icon
+        marks[path] = mark(path)
         return icon
+    }
+
+    /// Which files these are and when they last changed. An update puts other files there, another icon changes the folder.
+    private static func mark(_ path: String) -> [Int] {
+        ["", "/Contents", "/Contents/Info.plist"].flatMap { part -> [Int] in
+            var info = stat()
+            guard stat(path + part, &info) == 0 else { return [0] }
+            return [Int(info.st_ino), info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
+        }
     }
 
     /// The icon as pictures in three sizes. The icon macOS gives asks another process again for every size it is
@@ -353,7 +365,15 @@ enum Apps {
     }
 
     /// Another icon was set somewhere (see `IconWatch`): look again the next time.
-    static func forgetIcons() { icons.removeAll() }
+    static func forgetIcons() {
+        icons.removeAll()
+        marks.removeAll()
+    }
+
+    /// Only the icons of apps that are not the same as when they were drawn: the others need no new drawing.
+    static func forgetChangedIcons() {
+        for (path, mark) in marks where Self.mark(path) != mark { (icons[path], marks[path]) = (nil, nil) }
+    }
 
     static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
 
@@ -648,8 +668,7 @@ final class MyDock: ObservableObject {
         })
         // Nobody can reach the edge while the screens sleep: the mouse watch rests until they wake.
         observers.append(center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.edgeWatch?.invalidate()
-            self?.edgeWatch = nil
+            self?.stopWatchingEdge()
         })
         observers.append(center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -858,6 +877,9 @@ final class MyDock: ObservableObject {
     /// My Dock has slid away over the edge.
     @Published private(set) var tucked = false
     private var edgeWatch: Timer?
+    private var mouseMoves: Any?
+    private var lastMouse = NSPoint.zero
+    private var stillSince: Date?
     private var leftAt: Date?
     private var lastCheck = Date()
     /// Goes up when an app opens or quits, so lists of open apps (like "Open now") look again.
@@ -896,17 +918,51 @@ final class MyDock: ObservableObject {
     /// The timer only runs in the default mode: while a menu of My Dock is open it waits, so the Dock stays.
     private func watchEdge(_ on: Bool) {
         guard on else {
-            edgeWatch?.invalidate()
-            edgeWatch = nil
+            stopWatchingEdge()
             setTucked(false)
             return
         }
         guard edgeWatch == nil else { return }
         leftAt = nil
+        lookOften()
+    }
+
+    private func stopWatchingEdge() {
+        edgeWatch?.invalidate()
+        edgeWatch = nil
+        if let mouseMoves { NSEvent.removeMonitor(mouseMoves) }
+        mouseMoves = nil
+    }
+
+    private func lookOften() {
+        stopWatchingEdge()
+        stillSince = nil
         edgeWatch = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.checkMouse() }
         // A little room lets macOS bundle these wakeups with others; 0.1 s at most still feels instant.
         edgeWatch?.tolerance = 0.02
     }
+
+    /// My Dock is away and the mouse lies still: nothing can happen until the mouse moves, and macOS tells when it does.
+    /// Over Dockiko's own windows it does not tell: a look every second is enough to notice that.
+    private func restUntilMouseMoves() {
+        stopWatchingEdge()
+        mouseMoves = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]) { [weak self] _ in
+            guard let self, self.isEdgeResting else { return }
+            self.lookOften()
+        }
+        edgeWatch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, NSEvent.mouseLocation != self.lastMouse else { return }
+            self.lookOften()
+            self.checkMouse()
+        }
+        edgeWatch?.tolerance = 0.3
+    }
+
+    /// Waiting for the mouse to move, instead of looking where it is all the time.
+    var isEdgeResting: Bool { mouseMoves != nil }
+
+    /// The mouse lay still at the same place long enough to stop looking so often.
+    static func mayRest(tucked: Bool, stillFor seconds: Double) -> Bool { tucked && seconds > 1 }
 
     private func checkMouse() {
         // The timer waited, for example while a menu of My Dock was open: start counting again, or it would
@@ -915,6 +971,7 @@ final class MyDock: ObservableObject {
         lastCheck = Date()
         guard !panels.isEmpty else { return }
         let mouse = NSEvent.mouseLocation
+        if mouse != lastMouse { (lastMouse, stillSince) = (mouse, nil) }
         // The mouse at the very edge, below the bar: the bar starts a few points above the edge, so without this
         // it would count as gone, slide away, and come up again at once, over and over.
         let atEdge = panels.values.contains { panel in
@@ -922,7 +979,10 @@ final class MyDock: ObservableObject {
             return Self.isAtEdge(mouse, edge: options.edge, screen: edges, bar: panel.frame)
         }
         if tucked {
-            if atEdge { setTucked(false) }
+            if atEdge { return setTucked(false) }
+            let since = stillSince ?? Date()
+            stillSince = since
+            if Self.mayRest(tucked: tucked, stillFor: Date().timeIntervalSince(since)) { restUntilMouseMoves() }
         } else if atEdge || panels.values.contains(where: { $0.frame.contains(mouse) }) || hovered != nil || moving != nil {
             leftAt = nil
         } else if let leftAt {
@@ -944,6 +1004,8 @@ final class MyDock: ObservableObject {
     func setTucked(_ on: Bool) {
         leftAt = nil
         guard tucked != on else { return }
+        // In sight again without the mouse (another setting, say): look often again, so it also goes away again.
+        if !on, isEdgeResting { lookOften() }
         if on { hovered = nil }
         // Away: clicks go through to what is behind it.
         panels.values.forEach { $0.ignoresMouseEvents = on }
@@ -953,8 +1015,7 @@ final class MyDock: ObservableObject {
 
     private func hide() {
         hovered = nil
-        edgeWatch?.invalidate()
-        edgeWatch = nil
+        stopWatchingEdge()
         tucked = false
         isShown = false
         for panel in panels.values { close(panel) }

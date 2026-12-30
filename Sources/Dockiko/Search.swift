@@ -363,12 +363,12 @@ final class Search: ObservableObject {
 
     func show() {
         // Already open (from the menu, say): only bring it forward, or the keys would be caught twice.
-        if isVisible, let panel { panel.makeKeyAndOrderFront(nil); return }
+        if isVisible, let panel { if !AppInfo.isTest { panel.makeKeyAndOrderFront(nil) }; return }
         // Typed before the apps were read: look again with the new list, or it says "Nothing found".
         AppIndex.refreshIfOld { [weak self] in self?.appsRead() }
         // Fresh icons each time the bar opens, so an app that was updated meanwhile shows its new icon.
         SearchIcons.forget()
-        Apps.forgetIcons()
+        Apps.forgetChangedIcons()
         if panel == nil {
             let panel = SearchPanel()
             panel.contentView = NSHostingView(rootView: SearchView(search: self, settings: settings))
@@ -383,7 +383,8 @@ final class Search: ObservableObject {
         mouseMoved = false
         isVisible = true
         appearing = false
-        panel.makeKeyAndOrderFront(nil)
+        // A test copy never takes the keyboard from what someone is typing in.
+        if AppInfo.isTest { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
         withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) { appearing = true }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.panel else { return event }

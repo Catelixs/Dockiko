@@ -147,13 +147,20 @@ enum SelfTest {
         wait(1.2)
         check("a new icon is noticed once, not for every small change", watch.turn == turn + 1)
         check("and My Dock shows the new icon", Apps.icon(path) !== old)
+        let kept = Apps.icon(path)
+        Apps.forgetChangedIcons()
+        check("the search bar does not draw the icon of the same app again", Apps.icon(path) === kept)
+        // An update puts another app in the same place.
+        try? FileManager.default.removeItem(atPath: path)
+        try? FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        Apps.forgetChangedIcons()
+        check("the search bar shows the icon of an updated app", Apps.icon(path) !== kept)
+        wait(0.6)
         let before = watch.turn
         DistributedNotificationCenter.default().postNotificationName(IconWatch.ikooniko, object: nil, userInfo: nil, deliverImmediately: true)
         for _ in 0..<20 { DistributedNotificationCenter.default().postNotificationName(IconWatch.ikooniko, object: nil, userInfo: nil, deliverImmediately: true) }
         wait(1.5)
         check("a message from Ikooniko draws the icons again, once for many", watch.turn == before + 1)
-        _ = NSWorkspace.shared.setIcon(nil, forFile: path, options: [])
-        wait(0.6)
         let many = Set((0..<(IconWatch.maxWatched + 20)).map { _ in path })
             .union((0..<(IconWatch.maxWatched + 20)).map { folder.appendingPathComponent("Icons/\($0).app").path })
         for path in many { try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true) }
@@ -847,6 +854,8 @@ enum SelfTest {
         check("mouse at the bottom edge below the bar counts", MyDock.isAtEdge(NSPoint(x: 500, y: 0), edge: .bottom, screen: screenRect, bar: bar))
         check("mouse in the strip between edge and bar counts", MyDock.isAtEdge(NSPoint(x: 500, y: 5), edge: .bottom, screen: screenRect, bar: bar))
         check("mouse at the edge beside the bar does not count", !MyDock.isAtEdge(NSPoint(x: 100, y: 0), edge: .bottom, screen: screenRect, bar: bar))
+        check("My Dock in sight keeps looking where the mouse is", !MyDock.mayRest(tucked: false, stillFor: 60))
+        check("My Dock that is away rests when the mouse lies still", MyDock.mayRest(tucked: true, stillFor: 1.5) && !MyDock.mayRest(tucked: true, stillFor: 0.5))
         check("mouse higher up does not count as the edge", !MyDock.isAtEdge(NSPoint(x: 500, y: 300), edge: .bottom, screen: screenRect, bar: bar))
         let settings = AppSettings.shared, my = MyDock.shared, kept = settings.values
         defer { settings.change { $0 = kept } }

@@ -72,17 +72,22 @@ struct MainView: View {
 
     private func scrolling<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         let page = content()
-        return ScrollViewReader { reader in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    message
-                    page
+        // The reader takes the room that is left without asking how long the page is. A scroll view on its own is
+        // asked for that first, so the whole page was measured a few times before it showed.
+        return GeometryReader { room in
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        message
+                        page
+                    }
+                    .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 24)
+                    .frame(maxWidth: 980)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 24)
-                .frame(maxWidth: 980)
-                .frame(maxWidth: .infinity)
+                .frame(width: room.size.width, height: room.size.height)
+                .onChange(of: state.scrollTo) { target in if let target { reader.scrollTo(target, anchor: .top) } }
             }
-            .onChange(of: state.scrollTo) { target in if let target { reader.scrollTo(target, anchor: .top) } }
         }
     }
 

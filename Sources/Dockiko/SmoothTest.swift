@@ -7,13 +7,18 @@ import SwiftUI
 enum SmoothTest {
     private static var woke = CFAbsoluteTimeGetCurrent()
     private static var busy: [Double] = []
+    /// The same in computing time of the main thread: other programs that keep the Mac busy do not count in it.
+    private static var computed: [Double] = []
+    private static var computedAtWake = 0.0
+    private static var computing: Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000 }
 
     private static func watch() {
-        let wake = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, -1_000_000) { _, _ in woke = CFAbsoluteTimeGetCurrent() }
+        let wake = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, -1_000_000) { _, _ in (woke, computedAtWake) = (CFAbsoluteTimeGetCurrent(), computing) }
         // After SwiftUI and Core Animation, which draw just before the loop sleeps.
         let sleep = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 10_000_000) { _, _ in
             busy.append((CFAbsoluteTimeGetCurrent() - woke) * 1000)
-            woke = CFAbsoluteTimeGetCurrent()
+            computed.append(computing - computedAtWake)
+            (woke, computedAtWake) = (CFAbsoluteTimeGetCurrent(), computing)
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), wake, .commonModes)
         CFRunLoopAddObserver(CFRunLoopGetMain(), sleep, .commonModes)
@@ -41,7 +46,7 @@ enum SmoothTest {
             view.reflectScrolledClipView(view.contentView)
         }
         // name, page, steps, seconds between steps, what one step does
-        let parts: [(String, AppTab, Int, Double, (Int) -> Void)] = [
+        let all: [(String, AppTab, Int, Double, (Int) -> Void)] = [
             ("nothing", .myDock, 60, 0.016, { _ in }),
             ("size slider, page My Dock", .myDock, 120, 0.016, { n in settings.change { $0.myDock.iconSize = 40 + Double(n % 40) / 2 } }),
             ("see-through slider, page My Dock", .myDock, 120, 0.016, { n in settings.change { $0.myDock.opacity = 0.5 + Double(n % 50) / 100 } }),
@@ -54,22 +59,30 @@ enum SmoothTest {
             ("to Search and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .search : .settings }),
             ("between the parts of My Dock", .myDock, 16, 0.2, { n in state.section = AppTab.myDock.sections[n % 4] }),
             ("choosing a look", .myDock, 16, 0.2, { n in DockLook.builtIn[n % 8].use() }),
+            ("a change on the page Settings", .settings, 60, 0.05, { _ in settings.change { $0.autoProfiles.toggle() } }),
+            ("search bar open and close", .settings, 12, 0.5, { n in n % 2 == 0 ? Search.shared.show() : Search.shared.hide() }),
+            ("typing in the search bar", .settings, 40, 0.12, { n in Search.shared.show(); Search.shared.query = String("safari".prefix(n % 6 + 1)) }),
         ]
+        // DOCKIKO_PART=search: only the parts with that word in their name.
+        let only = ProcessInfo.processInfo.environment["DOCKIKO_PART"], parts = all.filter { only == nil || $0.0.contains(only!) }
         watch()
         func part(_ index: Int) {
-            guard index < parts.count else { return typeNumbers() }
+            guard index < parts.count else {
+                if only != nil { exit(0) }
+                return typeNumbers()
+            }
             let (name, tab, steps, wait, body) = parts[index]
             MyDock.shared.hovered = nil
             state.tab = tab
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 if let page = scrollView(in: NSApp.windows.first { $0.title == "Dockiko" }?.contentView), index == 1 || index == 6 { print("page \(tab) is \(Int(page.documentView?.frame.height ?? 0)) points high, the window shows \(Int(page.frame.height))") }
-                busy = []
+                (busy, computed) = ([], [])
                 let start = CFAbsoluteTimeGetCurrent()
                 func step(_ n: Int) {
                     guard n < steps else {
                         let took = CFAbsoluteTimeGetCurrent() - start, sorted = busy.sorted()
                         func at(_ part: Double) -> Double { sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * part))] }
-                        print("\(name.padding(toLength: 36, withPad: " ", startingAt: 0)) busy \(String(format: "%3.0f%%  p50 %5.1f  p95 %5.1f  max %5.1f ms  over 16 ms: %d of %d", busy.reduce(0, +) / took / 10, at(0.5), at(0.95), sorted.last ?? 0, busy.filter { $0 > 16 }.count, busy.count))")
+                        print("\(name.padding(toLength: 36, withPad: " ", startingAt: 0)) busy \(String(format: "%3.0f%%  p50 %5.1f  p95 %5.1f  max %5.1f ms  over 16 ms: %d of %d", busy.reduce(0, +) / took / 10, at(0.5), at(0.95), sorted.last ?? 0, busy.filter { $0 > 16 }.count, busy.count))  computed \(String(format: "%.0f ms, max %.1f", computed.reduce(0, +), computed.max() ?? 0))")
                         return part(index + 1)
                     }
                     body(n)
