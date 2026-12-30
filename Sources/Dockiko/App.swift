@@ -152,6 +152,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { ViewState.shared.scrollTo = target }
         }
         if CommandLine.arguments.contains("--draft") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { RealDock.shared.draft.size += 4 } }
+        // Pictures for the GitHub page: the mouse "over" one icon, so the effect under the mouse shows.
+        if let index = CommandLine.arguments.firstIndex(of: "--hover"), index + 1 < CommandLine.arguments.count, let n = Int(CommandLine.arguments[index + 1]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                let tiles = MyDock.shared.tiles
+                guard tiles.indices.contains(n), let screen = MyDock.shared.screensInUse.first else { return }
+                MyDock.shared.pinsHover = true
+                MyDock.shared.hoverScreen = MyDock.panelKey(screen, index: 0)
+                MyDock.shared.hovered = tiles[n].id
+            }
+        }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }

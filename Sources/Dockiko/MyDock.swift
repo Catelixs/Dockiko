@@ -496,6 +496,10 @@ final class MyDock: ObservableObject {
         didSet { if hovered != nil && hoverWatch == nil { watchHover() } }
     }
     private var hoverWatch: Timer?
+    #if DEBUG
+    /// Pictures for the GitHub page (`--hover`): the icon stays "under the mouse" wherever the real mouse is.
+    var pinsHover = false
+    #endif
 
     /// While a name shows, a few times a second: is the mouse still over My Dock? If not, the name goes, also when
     /// the "mouse left" message never came.
@@ -503,6 +507,9 @@ final class MyDock: ObservableObject {
         hoverWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
             if self.hovered == nil { timer.invalidate(); self.hoverWatch = nil; return }
+            #if DEBUG
+            if self.pinsHover { return }
+            #endif
             let mouse = NSEvent.mouseLocation
             if !self.panels.values.contains(where: { $0.frame.contains(mouse) }) { self.hovered = nil }
         }
@@ -1278,6 +1285,7 @@ struct TileView: View {
         let motion = TileMotion(lift: played.lift + hover.lift, scale: played.scale * hover.scale, angle: played.angle + hover.angle,
                                 glow: max(played.glow, hover.glow))
         let lift = size * motion.lift
+        let rise = max(0, lift + size * (motion.scale - 1))
         let offset: CGSize = edge == .bottom ? CGSize(width: 0, height: -lift) : CGSize(width: edge == .left ? lift : -lift, height: 0)
         let core = icon(side)
             .frame(width: side, height: side)
@@ -1313,7 +1321,8 @@ struct TileView: View {
                         .padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Capsule().fill(.black.opacity(0.72)))
                         .foregroundColor(.white)
-                        .offset(x: edge == .left ? 0 : 0, y: edge == .bottom ? -30 : 0)
+                        // The name moves along when the icon rises or grows under the mouse, so it never covers it.
+                        .offset(x: edge == .left ? rise : edge == .right ? -rise : 0, y: edge == .bottom ? -30 - rise : 0)
                         .alignmentGuide(edge == .left ? .trailing : .leading) { d in edge == .left ? d[.leading] - 10 : d[.trailing] + 10 }
                         .allowsHitTesting(false)
                 }
