@@ -362,6 +362,8 @@ enum SelfTest {
         let asked = OpenApps.asked
         for _ in 0..<1000 { _ = OpenApps.list }
         check("open apps are not asked again for every picture", OpenApps.asked <= asked + 1)
+        let finder = Apps.icon("/System/Library/CoreServices/Finder.app")
+        check("an icon is kept as pictures, so growing asks macOS nothing", finder.representations.count == 3 && finder.representations.allSatisfy { $0 is NSBitmapImageRep })
         check("the window of My Dock grows in steps, never too small", MyDock.stepped(481, 120) == 600 && MyDock.stepped(480, 120) == 480)
 
         let quitBefore = restarts
@@ -646,6 +648,19 @@ enum SelfTest {
         // Searching the settings.
         check("searching the settings finds the right place", SettingsPlace.find("shadow").first?.id == "more" && SettingsPlace.find("backup").first?.id == "backups"
               && SettingsPlace.find("hiding").first?.id == "hiding" && SettingsPlace.find("zzzz").isEmpty && SettingsPlace.find("   ").isEmpty)
+        check("every place in the settings opens a part that exists", SettingsPlace.all.allSatisfy { place in
+            let part = AppSection.of(place.anchor, on: place.tab)
+            return place.tab.sections.isEmpty ? part == .whole : place.tab.sections.contains(part)
+        })
+        check("a found place opens its own part", AppSection.of("edit", on: .myDock) == .apps && AppSection.of("look", on: .myDock) == .behaviour
+              && AppSection.of("more", on: .myDock) == .appearance && AppSection.of("spaces", on: .realDock) == .windows)
+        check("another page starts with its first part", { let state = ViewState(); state.show(.myDock, at: "edit"); let apps = state.section
+            state.tab = .realDock; return apps == .apps && state.section == .size }())
+        check("a number typed with a comma, a point or its unit is read", NumberText.read("0,5", in: 0...2, decimals: 1) == 0.5
+              && NumberText.read(" 0.5 s", in: 0...2, decimals: 1) == 0.5 && NumberText.read("44 pt", in: 32...96, decimals: 0) == 44 && NumberText.read("44,6", in: 32...96, decimals: 0) == 45)
+        check("a number out of range becomes the nearest one", NumberText.read("5000", in: 32...96, decimals: 0) == 96 && NumberText.read("-3", in: 32...96, decimals: 0) == 32)
+        check("no number changes nothing", ["", "abc", "nan", "inf", "1.2.3", "--4", "😀", "٤٤"].allSatisfy { NumberText.read($0, in: 0...100, decimals: 1) == nil })
+        check("a very long number does no harm", NumberText.read(String(repeating: "9", count: 100_000), in: 0...100, decimals: 0) == 100)
         check("every place in the settings is different", Set(SettingsPlace.all.map(\.id)).count == SettingsPlace.all.count)
         check("a whole page typed in does no harm", SettingsPlace.find(String(repeating: "a", count: 100_000)).isEmpty)
     }

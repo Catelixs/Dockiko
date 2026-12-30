@@ -28,7 +28,7 @@ enum StressTest {
         repeatStep("search open and close", 40) { n in n % 2 == 0 ? Search.shared.show() : Search.shared.hide() }
         repeatStep("typing", 60) { n in Search.shared.show(); Search.shared.query = String("saf documents 12*3".prefix(n % 18 + 1)) }
         repeatStep("window open and close", 40) { n in
-            if n % 2 == 0 { AppDelegate.shared?.openWindow(tab: AppTab.allCases[n / 2 % 5]) } else { NSApp.windows.first { $0.title == "Dockiko" }?.performClose(nil) }
+            if n % 2 == 0 { AppDelegate.shared?.openWindow(tab: AppTab.allCases[n / 2 % AppTab.allCases.count]) } else { NSApp.windows.first { $0.title == "Dockiko" }?.performClose(nil) }
         }
         repeatStep("hide by itself on and off", 50) { n in settings.change { $0.myDock.isOn = true; $0.myDock.autoHides = n % 2 == 0 } }
         repeatStep("open effects", 100) { n in

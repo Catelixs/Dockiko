@@ -19,11 +19,10 @@ enum Main {
 }
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case home, realDock, myDock, search, settings
+    case myDock, realDock, search, settings
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .home: return L("Start")
         case .realDock: return L("Real Dock")
         case .myDock: return L("My Dock")
         case .search: return L("Search bar")
@@ -32,7 +31,6 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .home: return "house"
         case .realDock: return "slider.horizontal.3"
         case .myDock: return "dock.rectangle"
         case .search: return "text.magnifyingglass"
@@ -41,10 +39,55 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// The parts of the pages My Dock and Real Dock, one at a time.
+enum AppSection: String, Identifiable {
+    case appearance, apps, behaviour, profiles
+    case size, hiding, windows
+    case whole
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .appearance: return L("Appearance")
+        case .apps: return L("Apps")
+        case .behaviour: return L("Behaviour")
+        case .profiles: return L("Profiles")
+        case .size: return L("Size and place")
+        case .hiding: return L("Hiding")
+        case .windows: return L("Apps and windows")
+        case .whole: return ""
+        }
+    }
+
+    /// The part a card is on.
+    static func of(_ anchor: String?, on tab: AppTab) -> AppSection {
+        switch (tab, anchor) {
+        case (.myDock, "edit"): return .apps
+        case (.myDock, "look"): return .behaviour
+        case (.myDock, "profiles"): return .profiles
+        case (.realDock, "hiding"): return .hiding
+        case (.realDock, "windows"), (.realDock, "spaces"): return .windows
+        default: return tab.sections.first ?? .whole
+        }
+    }
+}
+
+extension AppTab {
+    var sections: [AppSection] {
+        switch self {
+        case .myDock: return [.appearance, .apps, .behaviour, .profiles]
+        case .realDock: return [.size, .hiding, .windows]
+        case .search, .settings: return []
+        }
+    }
+}
+
 /// Which page the window shows, and a short message at the top.
 final class ViewState: ObservableObject {
     static let shared = ViewState()
-    @Published var tab = AppTab.home
+    /// Another page starts with its first part.
+    @Published var tab = AppTab.myDock { didSet { if tab != oldValue { section = tab.sections.first ?? .whole } } }
+    @Published var section = AppSection.appearance
     @Published var message: String?
     /// A card to scroll to: from "Search the settings" (and screenshots in a debug build).
     @Published var scrollTo: String?
@@ -60,6 +103,7 @@ final class ViewState: ObservableObject {
     func show(_ tab: AppTab, at anchor: String?) {
         self.tab = tab
         scrollTo = nil
+        if anchor != nil { section = .of(anchor, on: tab) }
         guard let anchor else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.scrollTo = anchor }
     }
@@ -131,6 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // For screenshots and tests: open on one page, or with the search bar. Not in a release.
         if let index = CommandLine.arguments.firstIndex(of: "--tab"), index + 1 < CommandLine.arguments.count, let tab = AppTab(rawValue: CommandLine.arguments[index + 1]) {
             openWindow(tab: tab)
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--section"), index + 1 < CommandLine.arguments.count, let section = AppSection(rawValue: CommandLine.arguments[index + 1]) {
+            ViewState.shared.section = section
         }
         if let index = CommandLine.arguments.firstIndex(of: "--search") {
             let text = index + 1 < CommandLine.arguments.count ? CommandLine.arguments[index + 1] : ""

@@ -18,7 +18,7 @@ struct SettingsPlace: Identifiable, Equatable {
          SettingsPlace(id: "hiding", tab: .realDock, anchor: "hiding", title: L("Hiding"), words: ["hide", "autohide", "delay", "speed", "verbergen", "wachten", "snelheid"]),
          SettingsPlace(id: "windows", tab: .realDock, anchor: "windows", title: L("Apps and windows"), words: ["minimise", "minimize", "effect", "recent", "bounce", "klein maken", "recente", "stuiteren", "genie"]),
          SettingsPlace(id: "spaces", tab: .realDock, anchor: "spaces", title: L("Empty spaces"), words: ["spacer", "space", "gap", "lege ruimte", "ruimte", "tussenruimte"]),
-         SettingsPlace(id: "old", tab: .home, anchor: nil, title: L("Back to your old Dock"), words: ["restore", "undo", "old", "terug", "oude", "herstel"]),
+         SettingsPlace(id: "old", tab: .realDock, anchor: "choices", title: L("Back to your old Dock"), words: ["restore", "undo", "old", "terug", "oude", "herstel"]),
          SettingsPlace(id: "looks", tab: .myDock, anchor: "looks", title: L("Ready-made looks"), words: ["look", "style", "preset", "save look", "stijl", "looks", "bewaren", "candy", "ocean", "oceaan", "snoepje"]),
          SettingsPlace(id: "theme", tab: .myDock, anchor: "theme", title: L("Theme"), words: ["colour", "color", "match", "wallpaper", "own", "kleur", "achtergrond", "eigen", "thema"]),
          SettingsPlace(id: "edit", tab: .myDock, anchor: "edit", title: L("Edit My Dock"), words: ["apps", "folder", "add", "order", "import", "file", "lock", "label", "space", "group", "icon", "map", "toevoegen", "volgorde", "bestand", "vergrendel", "groep", "icoon", "ruimte", "tidy", "sort", "clean", "trash", "finder", "favourite", "downloads", "opruimen", "ordenen", "sorteren", "prullenmand", "favoriete", "mappen"]),

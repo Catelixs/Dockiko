@@ -293,10 +293,32 @@ enum Apps {
     static func icon(_ path: String) -> NSImage {
         if let icon = icons[path] { return icon }
         // Some apps, such as Safari, are a link to the real place: without following it the icon gets an arrow.
-        let icon = NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path)
-        if icons.count > 400 { icons.removeAll() }
+        let icon = drawn(NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path))
+        if icons.count > 200 { icons.removeAll() }
         icons[path] = icon
         return icon
+    }
+
+    /// The icon as pictures in three sizes. The icon macOS gives asks another process again for every size it is
+    /// shown in: an icon that grows under the mouse, or a size slider, then waits for that at every step.
+    static func drawn(_ icon: NSImage) -> NSImage {
+        let side = 144.0, image = NSImage(size: NSSize(width: side, height: side))
+        for pixels in [64, 128, 288] {
+            // Display P3: the bright colours of icons stay as bright as macOS shows them.
+            guard let space = CGColorSpace(name: CGColorSpace.displayP3),
+                  let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return icon }
+            context.interpolationQuality = .high
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            icon.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+            NSGraphicsContext.restoreGraphicsState()
+            guard let picture = context.makeImage() else { return icon }
+            let rep = NSBitmapImageRep(cgImage: picture)
+            rep.size = image.size
+            image.addRepresentation(rep)
+        }
+        return image
     }
 
     /// Another icon was set somewhere (see `IconWatch`): look again the next time.
@@ -1060,7 +1082,7 @@ final class MyDock: ObservableObject {
             menu.addItem(item)
         }
         menu.addItem(.separator())
-        menu.addItem(MenuAction.item(L("Change folder…")) { AppDelegate.shared?.openWindow(tab: .myDock) })
+        menu.addItem(MenuAction.item(L("Change folder…")) { AppDelegate.shared?.openWindow(tab: .myDock); ViewState.shared.section = .apps })
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 

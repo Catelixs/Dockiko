@@ -19,12 +19,16 @@ final class IconWatch: ObservableObject {
     private var pending: DispatchWorkItem?
     private var lastNote = Date.distantPast
     private var isStarted = false
+    private var looks: [NSKeyValueObservation] = []
 
     var watched: Set<String> { Set(sources.keys) }
 
     func start() {
         guard !isStarted else { return }
         isStarted = true
+        // Light, dark or tinted icons: macOS draws the icons of apps in another way.
+        looks = [NSApplication.shared.observe(\.effectiveAppearance) { [weak self] _, _ in DispatchQueue.main.async { self?.changed() } },
+                 UserDefaults.standard.observe(\.AppleIconAppearanceTheme) { [weak self] _, _ in DispatchQueue.main.async { self?.changed() } }]
         // Any program can post this, also a thousand times a second: it only ever makes Dockiko look again, at most once a second.
         DistributedNotificationCenter.default().addObserver(forName: Self.ikooniko, object: nil, queue: .main, using: { [weak self] _ in
             guard let self, Date().timeIntervalSince(self.lastNote) > 1 else { return }
@@ -71,6 +75,11 @@ final class IconWatch: ObservableObject {
         pending = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
     }
+}
+
+private extension UserDefaults {
+    /// How macOS 26 and later draw the icons of apps (System Settings, Appearance).
+    @objc dynamic var AppleIconAppearanceTheme: String? { string(forKey: "AppleIconAppearanceTheme") }
 }
 
 /// The icon of an app, drawn again when it changes.

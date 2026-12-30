@@ -155,9 +155,9 @@ struct LookPreview: View, Equatable {
         let my = look.settings
         ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(hex: 0x8A8FA8).opacity(0.35))
-            HStack(spacing: 30 * look.spacing) {
+            HStack(spacing: 24 * look.spacing) {
                 ForEach(0..<4, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.9)).frame(width: 14, height: 14)
+                    RoundedRectangle(cornerRadius: 4).fill(.white.opacity(0.9)).frame(width: 11, height: 11)
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(look.theme == .night ? 0 : 0.22), lineWidth: 1))
                 }
             }
@@ -169,22 +169,22 @@ struct LookPreview: View, Equatable {
 }
 
 /// Ready-made looks, and your own: one click, and My Dock has a whole new style.
-struct LooksCard: View {
+struct LooksGrid: View {
     @ObservedObject var settings: AppSettings
     /// In the welcome: choosing a look also turns My Dock on, and your own looks are not offered yet.
     var turnsOn = false
-    var columns = 4
 
     var body: some View {
         let my = settings.values.myDock
         let looks = turnsOn ? DockLook.builtIn : DockLook.builtIn + settings.values.myLooks
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
+        let isFull = settings.values.myLooks.count >= DockLook.maxOwn
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92, maximum: 160), spacing: 10)], spacing: 10) {
             ForEach(looks) { look in
                 let on = my.isOn && look.isUsed(by: my)
                 Button { look.use(turnOn: turnsOn) } label: {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 4) {
                         // Drawn again only when the look itself changed, not at every step of a slider.
-                        LookPreview(look: look).equatable()
+                        LookPreview(look: look, height: 46).equatable()
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.accent : Color.primary.opacity(0.12), lineWidth: on ? 3 : 1))
                         Text(look.title).font(.caption.weight(on ? .semibold : .regular)).lineLimit(1)
                     }
@@ -202,17 +202,16 @@ struct LooksCard: View {
         }
         if !turnsOn {
             HStack {
-                Button { save() } label: { Label(L("Save this look…"), systemImage: "plus") }
-                    .disabled(settings.values.myLooks.count >= DockLook.maxOwn)
+                Button { save() } label: { Label(L("Save this look…"), systemImage: "plus") }.disabled(isFull)
+                InfoButton(text: isFull ? L("At most %@ own looks. Right-click one to remove it.", "\(DockLook.maxOwn)")
+                           : L("Keeps the look of My Dock now: theme, colours, shape and effect. Right-click your own look to rename or remove it."))
                 Spacer()
-                Button { LooksFile.export() } label: { Label(L("Save my looks in a file…"), systemImage: "square.and.arrow.down") }
-                    .disabled(settings.values.myLooks.isEmpty)
-                Button { LooksFile.importLooks() } label: { Label(L("Import looks…"), systemImage: "square.and.arrow.up") }
-                    .disabled(settings.values.myLooks.count >= DockLook.maxOwn)
+                Menu {
+                    Button(L("Save my looks in a file…")) { LooksFile.export() }.disabled(settings.values.myLooks.isEmpty)
+                    Button(L("Import looks…")) { LooksFile.importLooks() }.disabled(isFull)
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(L("More"))
             }
-            Text(settings.values.myLooks.count >= DockLook.maxOwn ? L("At most %@ own looks. Right-click one to remove it.", "\(DockLook.maxOwn)")
-                 : L("Keeps the look of My Dock now: theme, colours, shape and effect. Right-click your own look to rename or remove it."))
-                .font(.caption).foregroundColor(.secondary)
         }
     }
 
@@ -226,64 +225,6 @@ struct LooksCard: View {
         settings.change { prefs in
             if let i = prefs.myLooks.firstIndex(where: { $0.id == look.id }) { prefs.myLooks[i].title = String(name.prefix(DockLook.maxName)) }
         }
-    }
-}
-
-/// The finer settings of the look, folded away so the page stays calm. Every change shows at once in My Dock
-/// and in the picture above.
-struct MoreLookCard: View {
-    @ObservedObject var settings: AppSettings
-    @ObservedObject private var state = ViewState.shared
-    #if DEBUG
-    /// Screenshots of a test copy: `--more` opens it.
-    @Local private var open = CommandLine.arguments.contains("--more")
-    #else
-    @Local private var open = false
-    #endif
-
-    private var borderColour: Binding<Color> {
-        Binding(get: { Color(hex: settings.values.myDock.borderColour ?? 0xFFFFFF) }, set: { colour in
-            guard let rgb = NSColor(colour).usingColorSpace(.sRGB) else { return }
-            let hex = UInt32((rgb.redComponent * 255).rounded()) << 16 | UInt32((rgb.greenComponent * 255).rounded()) << 8 | UInt32((rgb.blueComponent * 255).rounded())
-            settings.change { $0.myDock.borderColour = hex }
-        })
-    }
-
-    var body: some View {
-        let my = settings.values.myDock
-        DisclosureGroup(isExpanded: $open) {
-            VStack(alignment: .leading, spacing: 14) {
-                SliderRow(title: L("See-through"), value: Binding(get: { 1 - my.opacity }, set: { new in settings.change { $0.myDock.opacity = 1 - new } }),
-                          range: (1 - MyDockSettings.opacities.upperBound)...(1 - MyDockSettings.opacities.lowerBound), low: L("Not"), high: L("Very"),
-                          shown: "\(Int(((1 - my.opacity) * 100).rounded()))%")
-                SwitchRow(L("Blur what is behind it"), help: L("Seen where My Dock is see-through, and in the themes Glass and Wallpaper."), settings.binding(\.myDock.blur))
-                SliderRow(title: L("Round corners"), value: settings.binding(\.myDock.roundness), range: MyDockSettings.roundnesses,
-                          low: L("Square"), high: L("Round"))
-                SliderRow(title: L("Room between the icons"), value: settings.binding(\.myDock.spacing), range: MyDockSettings.spacings,
-                          low: L("Close together"), high: L("Wide"))
-                SliderRow(title: L("Edge"), value: settings.binding(\.myDock.border), range: MyDockSettings.borders, low: L("None"), high: L("Thick"))
-                if my.border > 0 {
-                    HStack(spacing: 14) {
-                        ColorPicker(L("Colour of the edge"), selection: borderColour, supportsOpacity: false)
-                        if my.borderColour != nil { Button(L("Like the theme")) { settings.change { $0.myDock.borderColour = nil } } }
-                    }
-                }
-                SliderRow(title: L("Shadow"), value: settings.binding(\.myDock.shadow), range: MyDockSettings.shadows, low: L("None"), high: L("Strong"))
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L("Under open apps"))
-                    MarkPicker(settings: settings)
-                }
-                Button(L("Back to normal")) { settings.change { DockLook.normalShape(&$0.myDock) } }
-                    .help(L("Puts these settings back as they were; the theme and your apps stay."))
-            }
-            .padding(.top, 10)
-        } label: {
-            Text(L("More to change")).font(.headline)
-        }
-        .id("more")
-        // "Search the settings" brings you here: then it opens.
-        .onChange(of: state.scrollTo) { target in if target == "more" { open = true } }
-        .accessibilityHint(L("See-through, blur, round corners, room between the icons, edge, shadow and marks under open apps."))
     }
 }
 
@@ -438,38 +379,6 @@ struct RunningMark: View {
             Capsule().fill(plain).frame(width: along ? size * 0.3 : 3, height: along ? 3 : size * 0.3)
         case .none:
             EmptyView()
-        }
-    }
-}
-
-/// Choose the mark under open apps by seeing it: each one under a small icon on the bar of your theme.
-struct MarkPicker: View {
-    @ObservedObject var settings: AppSettings
-
-    var body: some View {
-        let my = settings.values.myDock
-        let dark = DockBackground.isDark(my.theme)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 10)], alignment: .leading, spacing: 10) {
-            ForEach(DotStyle.allCases) { style in
-                let on = my.dots == style
-                Button { settings.change { $0.myDock.dots = style } } label: {
-                    VStack(spacing: 5) {
-                        ZStack(alignment: .bottom) {
-                            MyDockBackground(my: my, corner: 10)
-                            RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.92)).frame(width: 22, height: 22)
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(dark ? 0 : 0.2), lineWidth: 1))
-                                .padding(.bottom, 14)
-                            RunningMark(style: style, size: 40, edge: .bottom, dark: dark, accent: Color(hex: my.accent)).padding(.bottom, 4)
-                        }
-                        .frame(width: 70, height: 48)
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.accent : .clear, lineWidth: 2.5))
-                        Text(style.title).font(.caption.weight(on ? .semibold : .regular)).lineLimit(1)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(style.title).accessibilityAddTraits(on ? .isSelected : [])
-            }
         }
     }
 }

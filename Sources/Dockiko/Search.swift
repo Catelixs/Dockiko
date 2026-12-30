@@ -591,7 +591,7 @@ final class Search: ObservableObject {
             switch result.action {
             case .toggleMyDock:
                 if settings.values.myDock.isOn { settings.change { $0.myDock.isOn = false } } else { MyDock.shared.turnOn() }
-            case .openSettings: AppDelegate.shared?.openWindow(tab: .home)
+            case .openSettings: AppDelegate.shared?.openWindow(tab: .myDock)
             case .openRealDock: AppDelegate.shared?.openWindow(tab: .realDock)
             case .tidyMyDock: MyDock.showTidy()
             case .openApp: if let path = result.path { Apps.open(path) }

@@ -30,6 +30,8 @@ enum SmoothTest {
         guard AppInfo.isTest else { print("smooth test needs DOCKIKO_HOME"); exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0)
         let settings = AppSettings.shared, state = ViewState.shared
+        // Not the welcome: that is another, shorter page.
+        settings.change { $0.knowsBasics = true }
         MyDock.shared.turnOn()
         MyDock.shared.hoverScreen = MyDock.shared.screensInUse.first.map { MyDock.panelKey($0, index: 0) } ?? ""
         func scroll(_ n: Int) {
@@ -45,17 +47,17 @@ enum SmoothTest {
             ("see-through slider, page My Dock", .myDock, 120, 0.016, { n in settings.change { $0.myDock.opacity = 0.5 + Double(n % 50) / 100 } }),
             ("scrolling, page My Dock", .myDock, 120, 0.016, scroll),
             ("mouse over My Dock, its page open", .myDock, 40, 0.1, { n in let t = MyDock.shared.tiles; if !t.isEmpty { MyDock.shared.hovered = t[n % t.count].id } }),
-            ("mouse over My Dock, page Start", .home, 40, 0.1, { n in let t = MyDock.shared.tiles; if !t.isEmpty { MyDock.shared.hovered = t[n % t.count].id } }),
+            ("mouse over My Dock, page Search", .search, 40, 0.1, { n in let t = MyDock.shared.tiles; if !t.isEmpty { MyDock.shared.hovered = t[n % t.count].id } }),
             ("size slider, page Real Dock", .realDock, 120, 0.016, { n in RealDock.shared.draft.size = 40 + Double(n % 40) }),
-            ("to Start and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .home : .settings }),
             ("to Real Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .realDock : .settings }),
             ("to My Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .myDock : .settings }),
             ("to Search and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .search : .settings }),
+            ("between the parts of My Dock", .myDock, 16, 0.2, { n in state.section = AppTab.myDock.sections[n % 4] }),
             ("choosing a look", .myDock, 16, 0.2, { n in DockLook.builtIn[n % 8].use() }),
         ]
         watch()
         func part(_ index: Int) {
-            guard index < parts.count else { exit(0) }
+            guard index < parts.count else { return typeNumbers() }
             let (name, tab, steps, wait, body) = parts[index]
             MyDock.shared.hovered = nil
             state.tab = tab
@@ -77,6 +79,37 @@ enum SmoothTest {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { part(0) }
+    }
+
+    /// Types in the first number of My Dock › Appearance (the size of the icons), in the real window, without keys or mouse.
+    private static func typeNumbers() {
+        let settings = AppSettings.shared, state = ViewState.shared
+        state.show(.myDock, at: "looks")
+        settings.change { $0.myDock.iconSize = 48 }
+        func fields(_ view: NSView?) -> [NSTextField] { view.map { ($0 as? NSTextField).map { [$0] } ?? $0.subviews.flatMap { fields($0) } } ?? [] }
+        let tries: [(String, Double)] = [("60", 60), ("5000", 96), ("abc", 96), ("41,4", 41)]
+        func next(_ n: Int) {
+            guard n < tries.count else { exit(0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                guard let window = NSApp.windows.first(where: { $0.title == "Dockiko" }),
+                      let field = fields(window.contentView).first(where: { $0.isEditable && $0.stringValue == "\(Int(settings.values.myDock.iconSize))" }) else { print("typing: no field found"); exit(1) }
+                window.makeFirstResponder(field)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    (window.firstResponder as? NSTextView)?.insertText(tries[n].0, replacementRange: NSRange(location: 0, length: field.stringValue.count))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        // The odd ones leave the field, the others press Return.
+                        if n % 2 == 1 { window.makeFirstResponder(nil) } else { (window.firstResponder as? NSTextView)?.insertNewline(nil) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            let now = settings.values.myDock.iconSize
+                            print("typing \(tries[n].0): \(now), field shows \(field.stringValue): \(now == tries[n].1 && field.stringValue == "\(Int(tries[n].1))" ? "ok" : "WRONG")")
+                            window.makeFirstResponder(nil)
+                            next(n + 1)
+                        }
+                    }
+                }
+            }
+        }
+        next(0)
     }
 }
 #endif
