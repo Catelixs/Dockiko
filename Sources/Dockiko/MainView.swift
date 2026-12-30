@@ -814,6 +814,9 @@ struct MyDockApps: View {
                     }
                 }
                 .padding(.leading, 38)
+                if IkoonikoLink.isInstalled {
+                    Button(L("Make an icon in Ikooniko…")) { IkoonikoLink.shared.changeIcon(ofGroup: entry.id) }.padding(.leading, 38)
+                }
             }
         }
         .padding(.vertical, 3)

@@ -144,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // The welcome is for the first time only, not for who already has a My Dock and never pressed Done.
         else if settings.values.myDock.isFilled { settings.endWelcome() }
         MyDock.shared.start()
+        GroupIcons.shared.start()
         Search.shared.start()
         // Profiles that switch by themselves: never in a test copy, where it could follow the apps of the person testing.
         if !AppInfo.isTest {

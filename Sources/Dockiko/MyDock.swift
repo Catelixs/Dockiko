@@ -877,7 +877,7 @@ final class MyDock: ObservableObject {
         // The tile under the mouse went away (removed, or its app quit): no exit comes, so auto-hide would wait forever.
         if let hovered, !list.contains(where: { $0.id == hovered }) { self.hovered = nil }
         // Watch the apps it shows, also those inside folders, so a new icon (from Ikooniko) shows at once.
-        IconWatch.shared.watch(Set(list.compactMap(\.path) + o.entries.flatMap(\.apps)))
+        IconWatch.shared.watch(Set(list.compactMap(\.path) + o.entries.flatMap(\.apps) + GroupIcons.shared.folders.values))
         place()
     }
 
@@ -1654,6 +1654,7 @@ struct TileMenu: View {
             if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
         } else if let entry = tile.entry {
             Button(L("Open folder")) { dock.showFolder(entry) }
+            if IkoonikoLink.isInstalled { Button(L("Make an icon in Ikooniko…")) { IkoonikoLink.shared.changeIcon(ofGroup: entry.id) } }
             if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
         }
         if let removed = dock.lastRemoved, !dock.isLocked {
@@ -1664,15 +1665,20 @@ struct TileMenu: View {
     }
 }
 
-/// A folder: a soft square with the first four apps in it.
+/// A folder: its own icon when it has one, otherwise a soft square with the first four apps in it.
 struct FolderIcon: View {
     let entry: DockEntry
     let side: Double
     let dark: Bool
+    @ObservedObject private var own = GroupIcons.shared
 
     var body: some View {
+        if let folder = own.icons[entry.id] { AppIcon(path: folder) } else { apps }
+    }
+
+    private var apps: some View {
         let apps = Array(entry.apps.filter(Apps.exists).prefix(4))
-        RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+        return RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
             .fill((dark ? Color.white : Color.white).opacity(dark ? 0.16 : 0.42))
             .overlay(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 1))
             .overlay {

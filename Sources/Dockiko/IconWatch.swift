@@ -69,6 +69,7 @@ final class IconWatch: ObservableObject {
             guard let self else { return }
             Apps.forgetIcons()
             SearchIcons.forget()
+            GroupIcons.shared.look()
             self.turn &+= 1
             MyDock.shared.rebuild()
         }

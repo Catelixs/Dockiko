@@ -91,11 +91,12 @@ struct DockFile: Codable, Equatable {
     }
 
     /// Puts the file in My Dock. New ids, so nothing collides; only apps (paths ending in .app), at most 200.
-    func apply(to my: inout MyDockSettings) {
+    /// `keepsIDs`: for a profile of your own, so a group stays the same group and keeps its icon.
+    func apply(to my: inout MyDockSettings, keepsIDs: Bool = false) {
         func isApp(_ path: String) -> Bool { path.hasPrefix("/") && path.hasSuffix(".app") }
         // Each app once: twice the same app would give two tiles with one name, and removing one removed both.
         var seen = Set<String>(), hasTrash = false
-        my.entries = entries.compactMap { entry -> DockEntry? in
+        func clean(_ entry: DockEntry) -> DockEntry? {
             if entry.isTrash {
                 defer { hasTrash = true }
                 return hasTrash ? nil : .trash
@@ -108,7 +109,12 @@ struct DockFile: Codable, Equatable {
             var inFolder = Set<String>()
             return .folder(entry.name.isEmpty ? L("Folder") : entry.name, Array(entry.apps.filter { isApp($0) && inFolder.insert($0).inserted }.prefix(200)))
         }
-        .prefix(MyDockSettings.maxEntries).map { $0 }
+        var ids = Set<UUID>()
+        my.entries = Array(entries.compactMap { entry -> DockEntry? in
+            guard var new = clean(entry) else { return nil }
+            if keepsIDs, ids.insert(entry.id).inserted { new.id = entry.id }
+            return new
+        }.prefix(MyDockSettings.maxEntries))
         my.theme = theme
         my.edge = edge
         my.iconSize = iconSize.isFinite ? min(max(iconSize, MyDockSettings.sizes.lowerBound), MyDockSettings.sizes.upperBound) : my.iconSize

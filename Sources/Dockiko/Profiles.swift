@@ -51,7 +51,7 @@ enum Profiles {
     static func use(_ id: UUID, in prefs: inout Preferences) {
         guard id != prefs.activeProfile, let profile = prefs.profiles.first(where: { $0.id == id }) else { return }
         keepCurrent(in: &prefs)
-        profile.dock.apply(to: &prefs.myDock)
+        profile.dock.apply(to: &prefs.myDock, keepsIDs: true)
         prefs.activeProfile = id
     }
 

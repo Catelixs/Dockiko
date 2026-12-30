@@ -33,6 +33,7 @@ enum SelfTest {
         myDockLimits()
         customise()
         smallThings(folder)
+        groupFolders(folder)
         placesAndRules(folder)
         undoing()
         testerIdeas()
@@ -1133,8 +1134,86 @@ enum SelfTest {
         check("Ikooniko's features are read from its answer", IkoonikoLink.features(in: ["features": "status,style, open-app"]).contains("open-app")
               && IkoonikoLink.features(in: nil).isEmpty)
         check("a test copy never opens Ikooniko", !IkoonikoLink.isInstalled)
-        check("a feature that only looks like open-app does not count", !IkoonikoLink.features(in: ["features": "open-apps,xopen-app,OPEN-APP"]).contains(IkoonikoLink.feature)
-              && !IkoonikoLink.features(in: ["features": 42]).contains(IkoonikoLink.feature))
+        check("a feature that only looks like open-app does not count", !IkoonikoLink.features(in: ["features": "open-apps,xopen-app,OPEN-APP"]).contains(IkoonikoLink.Wish.app("a.b").feature)
+              && !IkoonikoLink.features(in: ["features": 42]).contains(IkoonikoLink.Wish.app("a.b").feature))
+    }
+
+    /// The folders of the groups: safe names, no links, the icon goes along, and nothing goes that may still be needed.
+    private static func groupFolders(_ folder: URL) {
+        let files = FileManager.default, root = folder.appendingPathComponent("Groups test", isDirectory: true)
+        let store = GroupFolders(root: root), id = UUID()
+        func names(_ id: UUID) -> [String] { ((try? files.contentsOfDirectory(atPath: root.appendingPathComponent(id.uuidString).path)) ?? []).sorted() }
+
+        let odd = ["../../x", "/etc", "a:b/c", ".hidden", "...", "", "  ", "a\nb\u{0}c", "Icon\r", String(repeating: "é", count: 500),
+                   String(repeating: "👨‍👩‍👧‍👦", count: 80), "e" + String(repeating: "\u{301}", count: 900), "Werk 🎉"]
+        let safe = odd.map(GroupFolders.safeName)
+        check("the folder of a group always has a safe name", safe.allSatisfy { name in
+            !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") && !name.contains(":") && name.count <= 60
+                && name.decomposedStringWithCanonicalMapping.utf8.count <= 240 && !name.unicodeScalars.contains { $0.value < 32 }
+        } && GroupFolders.safeName("") == L("Group") && GroupFolders.safeName("Werk 🎉") == "Werk 🎉")
+        check("a folder can really be made for every odd name", odd.allSatisfy { name in
+            let made = store.keep(UUID(), name: name)
+            return made != nil && made!.deletingLastPathComponent().deletingLastPathComponent().path == root.path && files.fileExists(atPath: made!.path)
+        })
+
+        let first = store.keep(id, name: "Werk")
+        check("a group gets one real folder with its name", first?.lastPathComponent == "Werk" && names(id) == ["Werk"] && store.keep(id, name: "Werk") == first)
+        let square = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
+        let isSet = first.map { NSWorkspace.shared.setIcon(square, forFile: $0.path, options: []) } ?? false
+        check("an icon on the folder is seen", isSet && first.map(GroupFolders.hasIcon) == true)
+        let renamed = store.keep(id, name: "Werk/thuis"), capital = store.keep(id, name: "werk thuis")
+        check("another name renames the same folder and keeps its icon", renamed?.lastPathComponent == "Werk thuis"
+              && capital?.lastPathComponent == "werk thuis" && names(id) == ["werk thuis"] && capital.map(GroupFolders.hasIcon) == true)
+        // Someone made a folder with the new name: neither is touched, and the one with the icon stays the group's.
+        let other = root.appendingPathComponent(id.uuidString).appendingPathComponent("Spelen")
+        try? files.createDirectory(at: other, withIntermediateDirectories: false)
+        check("a rename never goes over another folder", store.keep(id, name: "Spelen")?.lastPathComponent == "werk thuis" && names(id) == ["Spelen", "werk thuis"])
+        try? files.removeItem(at: other)
+
+        // Links lead nowhere, at every level.
+        let away = folder.appendingPathComponent("Away", isDirectory: true), linked = UUID(), child = UUID()
+        try? files.createDirectory(at: away, withIntermediateDirectories: true)
+        try? files.createSymbolicLink(at: root.appendingPathComponent(linked.uuidString), withDestinationURL: away)
+        try? files.createDirectory(at: root.appendingPathComponent(child.uuidString), withIntermediateDirectories: true)
+        try? files.createSymbolicLink(at: root.appendingPathComponent(child.uuidString).appendingPathComponent("Werk"), withDestinationURL: away)
+        let rootLink = folder.appendingPathComponent("Groups link")
+        try? files.createSymbolicLink(at: rootLink, withDestinationURL: away)
+        _ = store.keep(child, name: "Werk")
+        check("a link is never the folder of a group", store.keep(linked, name: "x") == nil && store.folder(of: child) == nil
+              && GroupFolders(root: rootLink).keep(UUID(), name: "x") == nil && ((try? files.contentsOfDirectory(atPath: away.path)) ?? ["?"]).isEmpty)
+
+        // Cleaning up.
+        let gone = UUID(), inProfile = UUID(), inCopy = UUID(), full = UUID()
+        for one in [gone, inProfile, inCopy, full] { _ = store.keep(one, name: "Groep") }
+        if let there = store.folder(of: gone) { _ = NSWorkspace.shared.setIcon(square, forFile: there.path, options: []) }
+        let letter = store.folder(of: full)!.appendingPathComponent("brief.txt")
+        try? Data("van mij".utf8).write(to: letter)
+        try? files.createDirectory(at: root.appendingPathComponent("Not ours"), withIntermediateDirectories: true)
+        let copy = folder.appendingPathComponent("group copy.json"), broken = folder.appendingPathComponent("group broken.json")
+        try? Data(#"{"future": [{"deep": {"id": "\#(inCopy.uuidString.lowercased())"}}]}"#.utf8).write(to: copy)
+        try? Data("{ not json".utf8).write(to: broken)
+        check("one settings file that cannot be read: no folder goes", store.clean(keeping: [id], files: [copy, broken]) == 0 && store.folder(of: gone) != nil)
+        check("one settings file that is gone: no folder goes", store.clean(keeping: [id], files: [copy, folder.appendingPathComponent("nowhere.json")]) == 0)
+        store.clean(keeping: [id, inProfile], files: [copy])
+        check("the folder of a group that is nowhere any more goes, with its icon", names(gone).isEmpty && !files.fileExists(atPath: root.appendingPathComponent(gone.uuidString).path))
+        check("groups in My Dock, a profile or a copy of the settings keep their folder", [id, inProfile, inCopy].allSatisfy { store.folder(of: $0) != nil })
+        check("a folder with something of yours in it always stays", files.fileExists(atPath: letter.path)
+              && files.fileExists(atPath: root.appendingPathComponent("Not ours").path) && files.fileExists(atPath: away.path))
+
+        // Ids: your own profile keeps them, a file from someone else never.
+        let group = DockEntry.folder("Werk", ["/Applications/A.app"])
+        var my = MyDockSettings()
+        my.entries = [group, group]
+        let file = DockFile(my)
+        var profile = MyDockSettings(), shared = MyDockSettings()
+        file.apply(to: &profile, keepsIDs: true)
+        file.apply(to: &shared)
+        check("a profile keeps the ids of its groups, and never one twice", profile.entries.count == 2 && profile.entries[0].id == group.id && profile.entries[1].id != group.id)
+        check("a Dock file from outside always gets new ids", shared.entries.count == 2 && !shared.entries.contains { $0.id == group.id })
+
+        let wish = IkoonikoLink.Wish.group(id, folder: "/private/secret")
+        check("Ikooniko hears only the id of a group, never a path", wish.message.object == id.uuidString && wish.feature == "open-group"
+              && wish.message.name.rawValue == "io.github.catelixs.ikooniko.open-group")
     }
 
     private static func placesAndRules(_ folder: URL) {
