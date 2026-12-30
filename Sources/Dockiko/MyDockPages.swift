@@ -106,13 +106,13 @@ struct BarPage: View {
                 }
             }
             SwitchRow(L("Blur what is behind it"), symbol: "aqi.medium", help: L("Seen where My Dock is see-through, and in the themes Glass and Wallpaper."), settings.binding(\.myDock.blur))
-            ResetButton {
-                settings.change { prefs in
-                    let d = DockLook.mac
-                    (prefs.myDock.theme, prefs.myDock.glass, prefs.myDock.glassTint, prefs.myDock.own) = (d.theme, d.glass, d.glassTint, MyDockSettings().own)
-                    (prefs.myDock.roundness, prefs.myDock.opacity, prefs.myDock.shadow, prefs.myDock.blur) = (d.roundness, d.opacity, d.shadow, d.blur)
-                    (prefs.myDock.border, prefs.myDock.borderColour, prefs.myDock.followsWallpaper) = (d.border, d.borderColour, true)
-                }
+        }
+        ResetButton {
+            settings.change { prefs in
+                let d = DockLook.mac
+                (prefs.myDock.theme, prefs.myDock.glass, prefs.myDock.glassTint, prefs.myDock.own) = (d.theme, d.glass, d.glassTint, MyDockSettings().own)
+                (prefs.myDock.roundness, prefs.myDock.opacity, prefs.myDock.shadow, prefs.myDock.blur) = (d.roundness, d.opacity, d.shadow, d.blur)
+                (prefs.myDock.border, prefs.myDock.borderColour, prefs.myDock.followsWallpaper) = (d.border, d.borderColour, true)
             }
         }
     }
@@ -152,12 +152,12 @@ struct IconsPage: View {
                     Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundColor(.accent).frame(maxHeight: .infinity)
                 }
             }
-            ResetButton {
-                settings.change { prefs in
-                    let d = MyDockSettings()
-                    (prefs.myDock.iconSize, prefs.myDock.showsNames) = (d.iconSize, d.showsNames)
-                    (prefs.myDock.spacing, prefs.myDock.dots) = (DockLook.mac.spacing, DockLook.mac.dots)
-                }
+        }
+        ResetButton {
+            settings.change { prefs in
+                let d = MyDockSettings()
+                (prefs.myDock.iconSize, prefs.myDock.showsNames) = (d.iconSize, d.showsNames)
+                (prefs.myDock.spacing, prefs.myDock.dots) = (DockLook.mac.spacing, DockLook.mac.dots)
             }
         }
     }
@@ -219,11 +219,11 @@ struct MovementPage: View {
                     SliderRow(title: L("How strong"), symbol: "dial.medium", value: settings.binding(\.myDock.movement.strength), range: Movement.strengths, decimals: 1)
                 }
             }
-            ResetButton {
-                settings.change { prefs in
-                    let d = MyDockSettings()
-                    (prefs.myDock.magnifies, prefs.myDock.hover, prefs.myDock.movement, prefs.myDock.openEffect) = (d.magnifies, d.hover, d.movement, d.openEffect)
-                }
+        }
+        ResetButton {
+            settings.change { prefs in
+                let d = MyDockSettings()
+                (prefs.myDock.magnifies, prefs.myDock.hover, prefs.myDock.movement, prefs.myDock.openEffect) = (d.magnifies, d.hover, d.movement, d.openEffect)
             }
         }
     }
@@ -282,13 +282,13 @@ struct PlacePage: View {
             if settings.values.myDockKey != .off && HotKey.myDock.isTaken {
                 Label(L("Another app already uses this shortcut. Choose another one."), systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.callout)
             }
-            ResetButton {
-                settings.change { prefs in
-                    let d = MyDockSettings()
-                    (prefs.myDock.edge, prefs.myDock.showsRunning, prefs.myDock.autoHides) = (d.edge, d.showsRunning, d.autoHides)
-                    (prefs.myDock.everyScreen, prefs.myDock.screen) = (d.everyScreen, d.screen)
-                    (prefs.myDockKey, prefs.dockLocked) = (.off, false)
-                }
+        }
+        ResetButton {
+            settings.change { prefs in
+                let d = MyDockSettings()
+                (prefs.myDock.edge, prefs.myDock.showsRunning, prefs.myDock.autoHides) = (d.edge, d.showsRunning, d.autoHides)
+                (prefs.myDock.everyScreen, prefs.myDock.screen) = (d.everyScreen, d.screen)
+                (prefs.myDockKey, prefs.dockLocked) = (.off, false)
             }
         }
     }

@@ -163,7 +163,8 @@ struct HoverPicture: View {
     let paths: [String]
     let plays: Bool
     @Local private var at = 2
-    private let side = 14.0
+    /// Icons that grow push the others aside: a little smaller, so all of them stay in the tile.
+    private var side: Double { effect == .magnify ? 11 : 14 }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 2.5) {

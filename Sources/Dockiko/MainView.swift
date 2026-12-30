@@ -720,7 +720,7 @@ struct MyDockApps: View {
             ForEach(my.entries) { entry in entryRow(entry) }
                 .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
         }
-        .listStyle(.inset(alternatesRowBackgrounds: true))
+        .listStyle(.inset(alternatesRowBackgrounds: false))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         Text(L("Drag to change the order, also of Finder and the Trash. You can also drop apps on My Dock itself.")).font(.caption).foregroundColor(.secondary)
     }
@@ -832,10 +832,7 @@ struct SearchPage: View {
             PickerRow(title: L("Open the search bar with"), selection: settings.binding(\.search.hotKey)) {
                 ForEach(HotKeyChoice.allCases) { Text($0.title).tag($0) }
             }
-            HStack {
-                Spacer()
-                Button(L("Try it")) { Search.shared.show() }.disabled(!s.isOn)
-            }
+            ControlRow(title: L("See how it looks")) { Button(L("Try it")) { Search.shared.show() }.disabled(!s.isOn) }
             if taken {
                 Label(L("Another app already uses this shortcut. Choose another one."), systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.callout)
             }
@@ -845,12 +842,6 @@ struct SearchPage: View {
             if s.hotKey == .commandSpace {
                 Text(L("⌘ Space only works for Dockiko after you turned it off for Spotlight, see below.")).font(.caption).foregroundColor(.orange)
             }
-            ResetButton {
-                settings.change { prefs in
-                    let d = SearchSettings()
-                    (prefs.search.isOn, prefs.search.hotKey, prefs.search.searchesFiles) = (d.isOn, d.hotKey, d.searchesFiles)
-                }
-            }
         }
         .onAppear { taken = HotKey.shared.isTaken }
         .onChange(of: s.hotKey) { _ in DispatchQueue.main.async { taken = HotKey.shared.isTaken } }
@@ -859,6 +850,12 @@ struct SearchPage: View {
             Text(L("Sums: type for example 12*4+3, 20% or (5+3)/2. Return copies the answer.")).font(.caption).foregroundColor(.secondary)
             Text(L("Quick actions: type \"dock\", or the name of an app of the family such as Velieko or Curviko.")).font(.caption).foregroundColor(.secondary)
             Button(L("Forget the apps I opened lately")) { settings.change { $0.search.recent = [] } }.disabled(s.recent.isEmpty)
+        }
+        ResetButton {
+            settings.change { prefs in
+                let d = SearchSettings()
+                (prefs.search.isOn, prefs.search.hotKey, prefs.search.searchesFiles) = (d.isOn, d.hotKey, d.searchesFiles)
+            }
         }
         Card(title: L("And Spotlight itself?"), subtitle: L("macOS does not let other apps change how Spotlight looks: its colours, size and place are fixed. That is why Dockiko has a search bar of its own, with themes and Find match. In System Settings you can choose what Spotlight shows, and which folders it skips.")) {
             Button(L("Open Spotlight settings")) {

@@ -126,6 +126,7 @@ enum Translations {
         "Only the settings in this part change. Your apps, profiles and looks stay.": "Alleen de instellingen van dit onderdeel veranderen. Je apps, profielen en looks blijven.",
         "Put back the settings of %@?": "De instellingen van %@ terugzetten?",
         "Put back…": "Terugzetten…",
+        "See how it looks": "Bekijk hoe hij eruitziet",
         "Put this part back": "Zet dit onderdeel terug",
         "Save my looks in a file…": "Bewaar mijn looks in een bestand…",
         "Search the settings": "Zoek in de instellingen",

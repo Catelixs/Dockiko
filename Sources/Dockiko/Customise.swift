@@ -193,7 +193,8 @@ struct LooksGrid: View {
         let my = settings.values.myDock
         let looks = turnsOn ? DockLook.builtIn : DockLook.builtIn + settings.values.myLooks
         let isFull = settings.values.myLooks.count >= DockLook.maxOwn
-        TileGrid {
+        // Narrow enough for the nine of Dockiko next to each other, also in the smallest window.
+        TileGrid(width: 84) {
             ForEach(looks) { look in
                 ChoiceTile(id: "look \(look.id)", title: look.title, isOn: my.isOn && look.isUsed(by: my), height: 50, change: { look.apply(to: &$0) },
                            pick: { look.use(turnOn: turnsOn) }) { _ in

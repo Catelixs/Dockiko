@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// `Dockiko --self-test`: checks the parts that must never go wrong. Works in a temporary folder and a test domain,
@@ -36,6 +37,7 @@ enum SelfTest {
         undoing()
         testerIdeas()
         dockMouse()
+        stageMouse()
         breaking()
         print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
         return failures == 0
@@ -136,6 +138,28 @@ enum SelfTest {
     }
 
     /// The mouse over My Dock, and My Dock in its place.
+    /// The Dock at the top of the window: which part the mouse is on, and that the picture is as long as was counted.
+    private static func stageMouse() {
+        var my = MyDockSettings()
+        my.entries = [.app("/a.app"), .app("/b.app"), .spacer(.line), .app("/c.app"), .spacer(.label, "Work"), .spacer(.space), .app("/d.app")]
+        var wrong = 0, off = 0.0
+        for side in [12.0, 34, 61.5] { for spacing in [0.04, 0.18, 0.5] {
+            my.spacing = spacing
+            let (spots, length) = DockRow.spots(my.entries, side: side, spacing: spacing)
+            for (spot, entry) in zip(spots, my.entries) {
+                let want = entry.space == nil ? StagePart.icon(entry.id) : .bar
+                if DockRow.part(at: (spot.lowerBound + spot.upperBound) / 2, entries: my.entries, side: side, spacing: spacing) != want { wrong += 1 }
+            }
+            // Between the first two icons it goes from one straight to the other.
+            for x in stride(from: spots[0].lowerBound, through: spots[1].upperBound, by: 0.5) where DockRow.part(at: x, entries: my.entries, side: side, spacing: spacing) == .bar { wrong += 1 }
+            let picture = NSHostingView(rootView: DockRow(my: my, entries: my.entries, side: side).fixedSize())
+            off = max(off, abs(picture.fittingSize.width - length))
+        } }
+        check("the Dock in the window knows which icon the mouse is on, also between two (\(wrong) wrong)", wrong == 0)
+        check("the Dock in the window is as long as was counted (\(off) off)", off < 3)
+        check("an empty Dock in the window has only a bar", DockRow.part(at: 5, entries: [], side: 34, spacing: 0.18) == .bar)
+    }
+
     private static func dockMouse() {
         func app(_ n: Int) -> DockTile { DockTile(id: "\(n)", entry: nil, path: "/a\(n).app", name: "App \(n)") }
         var holes = 0, misses = 0, longest = 0.0

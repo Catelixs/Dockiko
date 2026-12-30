@@ -24,7 +24,17 @@ struct Stage<Picture: View, Leading: View, Side: View>: View {
 struct MyDockStage: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var state: ViewState
-    @Local private var part: StagePart?
+    @Local private var part: StagePart? = pinned
+    #if DEBUG
+    /// `--stage N`: the mouse "over" one icon of the Dock at the top, or over the bar with -1, for pictures.
+    private static var pinned: StagePart? {
+        guard let i = CommandLine.arguments.firstIndex(of: "--stage"), i + 1 < CommandLine.arguments.count, let n = Int(CommandLine.arguments[i + 1]) else { return nil }
+        let all = AppSettings.shared.values.myDock.entries
+        return all.indices.contains(n) ? .icon(all[n].id) : .bar
+    }
+    #else
+    private static var pinned: StagePart? { nil }
+    #endif
 
     var body: some View {
         Stage(height: 128) {
@@ -152,9 +162,17 @@ private struct StageDock: View {
     }
 
     private func row(_ my: MyDockSettings, _ side: Double, _ over: UUID?, _ still: Bool) -> some View {
-        DockRow(my: my, entries: my.entries, side: side, over: over, opening: opening, motion: motion, still: still, part: $part) { part in
-            state.section = part == .bar ? .bar : .icons
-        }
+        // The mouse is measured on a frame as long as the Dock at rest, never on the icons that grow.
+        let touched = { (x: Double) in DockRow.part(at: x, entries: my.entries, side: side, spacing: my.spacing) }
+        return DockRow(my: my, entries: my.entries, side: side, over: over, opening: opening, motion: motion, still: still, isLit: part == .bar)
+            .frame(width: my.entries.isEmpty ? nil : DockRow.spots(my.entries, side: side, spacing: my.spacing).length)
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                var now: StagePart?
+                if case .active(let point) = phase { now = touched(point.x) }
+                if part != now { part = now }
+            }
+            .onTapGesture { state.section = touched($0.x) == .bar ? .bar : .icons }
     }
 }
 
@@ -170,9 +188,8 @@ struct DockRow: View {
     var motion = TileMotion()
     /// Without movement: calm mode, or a Mac set to reduce motion.
     var still = true
-    /// The part under the real mouse; only in a picture you can click.
-    var part: Binding<StagePart?> = .constant(nil)
-    var click: ((StagePart) -> Void)?
+    /// The mouse is on the bar, beside the icons.
+    var isLit = false
     var empty = L("Empty: add apps.")
 
     /// How big an icon can be so the whole bar fits.
@@ -190,6 +207,35 @@ struct DockRow: View {
         })
         return min(my.iconSize * most, room.width / units, room.height / (my.showsNames ? 1.9 : 1.45))
     }
+
+    /// Where each tile starts and ends at rest, and how long the bar is.
+    static func spots(_ entries: [DockEntry], side: Double, spacing: Double) -> (tiles: [ClosedRange<Double>], length: Double) {
+        var at = side * 0.25, spots: [ClosedRange<Double>] = []
+        for entry in entries {
+            let long: Double
+            switch entry.space {
+            case .label: long = ceil((entry.name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: labelFont(side), weight: .semibold)]).width)
+            case .line: long = 4 * side / 34
+            case .space: long = side / 2
+            case nil: long = side
+            }
+            spots.append(at...(at + long))
+            at += long + side * spacing
+        }
+        return (spots, at - (entries.isEmpty ? 0 : side * spacing) + side * 0.25)
+    }
+
+    /// What is at a place along the bar. The room between two icons belongs to the nearest one; only the ends, the
+    /// spaces, lines and labels are the bar.
+    static func part(at x: Double, entries: [DockEntry], side: Double, spacing: Double) -> StagePart {
+        let spots = spots(entries, side: side, spacing: spacing).tiles
+        guard let first = spots.first, let last = spots.last, x >= first.lowerBound, x <= last.upperBound else { return .bar }
+        func away(_ spot: ClosedRange<Double>) -> Double { max(spot.lowerBound - x, x - spot.upperBound, 0) }
+        guard let index = spots.indices.min(by: { away(spots[$0]) < away(spots[$1]) }), entries[index].space == nil else { return .bar }
+        return .icon(entries[index].id)
+    }
+
+    private static func labelFont(_ side: Double) -> Double { max(10 * side / 34, 7) }
 
     private func pose(_ index: Int, _ at: Int?) -> (scale: Double, motion: TileMotion) {
         guard let at, my.magnifies else { return (1, TileMotion()) }
@@ -220,7 +266,8 @@ struct DockRow: View {
                                     .fixedSize().frame(width: 0, height: 0).offset(y: my.dots.middle(size: side, names: my.showsNames))
                             }
                         }
-                        .overlay { if click != nil && part.wrappedValue == .icon(entry.id) { RoundedRectangle(cornerRadius: side * 0.25).strokeBorder(Color.accent, lineWidth: 2).padding(-2) } }
+                        // No effect under the mouse: then a little lighter, so you see which one you have.
+                        .brightness(index == at && !my.magnifies ? 0.12 : 0)
                         .padding(.bottom, my.showsNames ? my.dots.nameGap(size: side) + max(6, side * 0.2) + 3 : 0)
                         .overlay(alignment: .bottom) {
                             if my.showsNames {
@@ -228,10 +275,6 @@ struct DockRow: View {
                                     .foregroundColor(dark ? .white : .black.opacity(0.8)).frame(width: side * (1 + my.spacing) - 1)
                             }
                         }
-                        .contentShape(Rectangle())
-                        .modifier(StageTouch(isOn: click != nil) { inside in
-                            if inside { part.wrappedValue = .icon(entry.id) } else if part.wrappedValue == .icon(entry.id) { part.wrappedValue = .bar }
-                        } click: { click?(.icon(entry.id)) })
                         .help(entry.title)
                 }
             }
@@ -242,9 +285,7 @@ struct DockRow: View {
         .animation(still ? nil : my.movement.animation(normal: .spring(response: 0.25, dampingFraction: 0.75)), value: over)
         .padding(.horizontal, side * 0.25).padding(.top, side * 0.16).padding(.bottom, my.showsNames ? side * 0.16 : my.dots.room(size: side))
         .background(MyDockBackground(my: my, corner: corner))
-        .overlay { if click != nil && part.wrappedValue == .bar { RoundedRectangle(cornerRadius: corner + 2, style: .continuous).strokeBorder(Color.accent, lineWidth: 2).padding(-3) } }
-        .contentShape(Rectangle())
-        .modifier(StageTouch(isOn: click != nil) { inside in part.wrappedValue = inside ? .bar : nil } click: { click?(.bar) })
+        .overlay { if isLit { RoundedRectangle(cornerRadius: corner + 2, style: .continuous).strokeBorder(Color.accent, lineWidth: 2).padding(-3) } }
         .padding(.vertical, 4)
     }
 
@@ -263,7 +304,7 @@ struct DockRow: View {
     @ViewBuilder private func space(_ entry: DockEntry, _ scale: Double, _ dark: Bool) -> some View {
         Group {
             switch entry.space {
-            case .label: Text(entry.name).font(.system(size: max(10 * scale, 7), weight: .semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7))
+            case .label: Text(entry.name).font(.system(size: Self.labelFont(side), weight: .semibold)).lineLimit(1).fixedSize().foregroundColor(dark ? .white.opacity(0.85) : .black.opacity(0.7))
             case .line: Rectangle().fill((dark ? Color.white : Color.black).opacity(0.3)).frame(width: max(2 * scale, 1), height: 24 * scale)
             default: Color.clear
             }
@@ -271,16 +312,6 @@ struct DockRow: View {
         .frame(width: entry.space == .line ? 4 * scale : entry.space == .label ? nil : side / 2, height: side)
         .padding(.bottom, my.showsNames ? my.dots.nameGap(size: side) + max(6, side * 0.2) + 3 : 0)
         .help(entry.title)
-    }
-}
-
-/// The mouse over a part of the Dock in the window, and a click on it. A picture that is only a picture has neither.
-private struct StageTouch: ViewModifier {
-    let isOn: Bool
-    let over: (Bool) -> Void
-    let click: () -> Void
-    @ViewBuilder func body(content: Content) -> some View {
-        if isOn { content.onHover(perform: over).onTapGesture(perform: click) } else { content }
     }
 }
 
