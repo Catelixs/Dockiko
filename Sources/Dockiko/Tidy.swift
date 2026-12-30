@@ -158,11 +158,11 @@ enum Tidy {
             let groups = Dictionary(grouping: apps) { kind($0.path ?? "") }.sorted { $0.key < $1.key }
             let named = order == .kinds && groups.count + (folders.isEmpty ? 0 : 1) > 1
             for (index, group) in groups.enumerated() {
-                if named { out.append(.spacer(.label, group.key.title)) } else if index > 0 { out.append(.spacer(.space)) }
+                if named { out.append(.spacer(.label, group.key.title)) } else if index > 0 { out.append(.spacer(.line)) }
                 out += group.value.sorted(by: byName)
             }
             if !folders.isEmpty {
-                if named { out.append(.spacer(.label, L("Folders"))) } else if !out.isEmpty { out.append(.spacer(.space)) }
+                if named { out.append(.spacer(.label, L("Folders"))) } else if !out.isEmpty { out.append(.spacer(.line)) }
             }
         }
         out += folders

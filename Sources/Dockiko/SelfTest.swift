@@ -674,7 +674,8 @@ enum SelfTest {
                     "#" + AppKind.fun.title, "Chess", "Music", "#" + L("Folders"), "Work", L("Trash")]
         check("tidy up by kind puts everything in its group", titles == want)
         let quiet = Tidy.tidied(messy, keep: all.subtracting([music.id, finder.id]), order: .kindsQuiet) { kinds[$0] ?? .other }
-        check("tidy up quietly uses spaces, and what is not kept goes", quiet.first?.title == "Safari" && !quiet.contains { $0.space == .label }
+        check("tidy up quietly puts thin lines between the groups, and what is not kept goes", quiet.first?.title == "Safari"
+              && quiet.filter { $0.space == .line }.count == 4 && !quiet.contains { $0.space == .label || $0.space == .space }
               && !quiet.contains { $0.id == music.id || $0.id == finder.id } && quiet.last?.isTrash == true)
         let named = Tidy.tidied(messy, keep: all, order: .name) { kinds[$0] ?? .other }.filter { $0.path != nil }.map(\.title)
         check("tidy up by name: Finder first, then A to Z", named == [finder.name, "Chess", "Mail", "Music", "Notes", "Safari"])
