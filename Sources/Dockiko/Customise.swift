@@ -147,7 +147,7 @@ struct MyDockBackground: View {
 }
 
 /// A small picture of a look: its bar with four white blocks.
-struct LookPreview: View {
+struct LookPreview: View, Equatable {
     let look: DockLook
     var height = 64.0
 
@@ -183,7 +183,8 @@ struct LooksCard: View {
                 let on = my.isOn && look.isUsed(by: my)
                 Button { look.use(turnOn: turnsOn) } label: {
                     VStack(spacing: 6) {
-                        LookPreview(look: look)
+                        // Drawn again only when the look itself changed, not at every step of a slider.
+                        LookPreview(look: look).equatable()
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.accent : Color.primary.opacity(0.12), lineWidth: on ? 3 : 1))
                         Text(look.title).font(.caption.weight(on ? .semibold : .regular)).lineLimit(1)
                     }

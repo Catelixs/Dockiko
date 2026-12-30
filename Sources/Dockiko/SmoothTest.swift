@@ -1,0 +1,82 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+
+/// `Dockiko --smooth-test` (debug builds only, with DOCKIKO_HOME): how long the main thread is busy for one picture
+/// while someone drags a slider, scrolls, changes page or moves over My Dock. Above 16 ms a picture is dropped at 60 Hz.
+enum SmoothTest {
+    private static var woke = CFAbsoluteTimeGetCurrent()
+    private static var busy: [Double] = []
+
+    private static func watch() {
+        let wake = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, -1_000_000) { _, _ in woke = CFAbsoluteTimeGetCurrent() }
+        // After SwiftUI and Core Animation, which draw just before the loop sleeps.
+        let sleep = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 10_000_000) { _, _ in
+            busy.append((CFAbsoluteTimeGetCurrent() - woke) * 1000)
+            woke = CFAbsoluteTimeGetCurrent()
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), wake, .commonModes)
+        CFRunLoopAddObserver(CFRunLoopGetMain(), sleep, .commonModes)
+    }
+
+    private static func scrollView(in view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        if let scroll = view as? NSScrollView, (scroll.documentView?.frame.height ?? 0) > scroll.frame.height + 50 { return scroll }
+        for sub in view.subviews { if let found = scrollView(in: sub) { return found } }
+        return nil
+    }
+
+    static func run() {
+        guard AppInfo.isTest else { print("smooth test needs DOCKIKO_HOME"); exit(2) }
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let settings = AppSettings.shared, state = ViewState.shared
+        MyDock.shared.turnOn()
+        MyDock.shared.hoverScreen = MyDock.shared.screensInUse.first.map { MyDock.panelKey($0, index: 0) } ?? ""
+        func scroll(_ n: Int) {
+            guard let view = scrollView(in: NSApp.windows.first { $0.title == "Dockiko" }?.contentView), let page = view.documentView else { return }
+            let room = page.frame.height - view.contentView.bounds.height
+            view.contentView.scroll(to: NSPoint(x: 0, y: min(room, Double(n) * 25)))
+            view.reflectScrolledClipView(view.contentView)
+        }
+        // name, page, steps, seconds between steps, what one step does
+        let parts: [(String, AppTab, Int, Double, (Int) -> Void)] = [
+            ("nothing", .myDock, 60, 0.016, { _ in }),
+            ("size slider, page My Dock", .myDock, 120, 0.016, { n in settings.change { $0.myDock.iconSize = 40 + Double(n % 40) / 2 } }),
+            ("see-through slider, page My Dock", .myDock, 120, 0.016, { n in settings.change { $0.myDock.opacity = 0.5 + Double(n % 50) / 100 } }),
+            ("scrolling, page My Dock", .myDock, 120, 0.016, scroll),
+            ("mouse over My Dock, its page open", .myDock, 40, 0.1, { n in let t = MyDock.shared.tiles; if !t.isEmpty { MyDock.shared.hovered = t[n % t.count].id } }),
+            ("mouse over My Dock, page Start", .home, 40, 0.1, { n in let t = MyDock.shared.tiles; if !t.isEmpty { MyDock.shared.hovered = t[n % t.count].id } }),
+            ("size slider, page Real Dock", .realDock, 120, 0.016, { n in RealDock.shared.draft.size = 40 + Double(n % 40) }),
+            ("to Start and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .home : .settings }),
+            ("to Real Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .realDock : .settings }),
+            ("to My Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .myDock : .settings }),
+            ("to Search and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .search : .settings }),
+            ("choosing a look", .myDock, 16, 0.2, { n in DockLook.builtIn[n % 8].use() }),
+        ]
+        watch()
+        func part(_ index: Int) {
+            guard index < parts.count else { exit(0) }
+            let (name, tab, steps, wait, body) = parts[index]
+            MyDock.shared.hovered = nil
+            state.tab = tab
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if let page = scrollView(in: NSApp.windows.first { $0.title == "Dockiko" }?.contentView), index == 1 || index == 6 { print("page \(tab) is \(Int(page.documentView?.frame.height ?? 0)) points high, the window shows \(Int(page.frame.height))") }
+                busy = []
+                let start = CFAbsoluteTimeGetCurrent()
+                func step(_ n: Int) {
+                    guard n < steps else {
+                        let took = CFAbsoluteTimeGetCurrent() - start, sorted = busy.sorted()
+                        func at(_ part: Double) -> Double { sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * part))] }
+                        print("\(name.padding(toLength: 36, withPad: " ", startingAt: 0)) busy \(String(format: "%3.0f%%  p50 %5.1f  p95 %5.1f  max %5.1f ms  over 16 ms: %d of %d", busy.reduce(0, +) / took / 10, at(0.5), at(0.95), sorted.last ?? 0, busy.filter { $0 > 16 }.count, busy.count))")
+                        return part(index + 1)
+                    }
+                    body(n)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + wait) { step(n + 1) }
+                }
+                step(0)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { part(0) }
+    }
+}
+#endif

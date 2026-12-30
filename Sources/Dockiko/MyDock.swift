@@ -314,6 +314,28 @@ enum Apps {
     }
 }
 
+/// The apps with a window or a Dock tile that are open now. Asking macOS costs a question to another process per app,
+/// far too slow for every picture while a slider moves: so it is asked again only after an app opened or quit, or after 2 seconds.
+enum OpenApps {
+    struct App { let path: String?, id: String?, name: String?, app: NSRunningApplication }
+    private static var kept: [App] = []
+    private static var askedAt = -Double.infinity
+    /// How often macOS was asked, for the self-test.
+    private(set) static var asked = 0
+
+    static var list: [App] {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - askedAt > 2 {
+            (askedAt, asked) = (now, asked + 1)
+            kept = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+                .map { App(path: $0.bundleURL?.path, id: $0.bundleIdentifier, name: $0.localizedName, app: $0) }
+        }
+        return kept
+    }
+
+    static func forget() { askedAt = -Double.infinity }
+}
+
 /// A tile in the bar: a kept app or folder, or an app that is open but not kept.
 struct DockTile: Identifiable, Equatable {
     var id: String
@@ -466,6 +488,16 @@ extension Color {
 
 // MARK: - The window
 
+/// SwiftUI in a window that has a size of its own. Normally the view works out its smallest, best and biggest size
+/// again after every change, over the whole page: that alone made sliders stutter.
+final class PlainHosting<Content: View>: NSHostingView<Content> {
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        sizingOptions = []
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+}
+
 /// A window without a frame that never takes the keyboard away from the app you work in.
 final class DockPanel: NSPanel {
     init() {
@@ -535,6 +567,7 @@ final class MyDock: ObservableObject {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                OpenApps.forget()
                 self?.appsChanged += 1
                 self?.rebuild()
             })
@@ -603,9 +636,18 @@ final class MyDock: ObservableObject {
 
     private var profileSeen: UUID?
 
+    private var updated: MyDockSettings?
+
     private func update(_ new: MyDockSettings) {
         forgetRemovedOnSwitch()
         realDockPart(new)
+        let old = updated
+        updated = new
+        // Only the look or the size changed (a slider sends that many times a second): the apps are still the same.
+        if let old, new.isOn, old.isOn, isShown, old.entries == new.entries, old.showsRunning == new.showsRunning,
+           old.autoHides == new.autoHides, old.edge == new.edge, old.everyScreen == new.everyScreen, old.screen == new.screen {
+            return place()
+        }
         if new.isOn { show() } else { hide() }
         watchEdge(new.isOn && (new.autoHides || inFullScreen))
         if new.isOn { lookForFullScreen() }
@@ -637,7 +679,8 @@ final class MyDock: ObservableObject {
             // comes here too, and must never cancel the way back.
             changeRealDock(nil)
         }
-        real.myDockHides = new.isOn && new.hidesRealDock
+        let hides = new.isOn && new.hidesRealDock
+        if real.myDockHides != hides { real.myDockHides = hides }
     }
 
     private var pendingRealDock: DispatchWorkItem?
@@ -692,8 +735,8 @@ final class MyDock: ObservableObject {
     func rebuild() {
         let o = options
         var list: [DockTile] = []
-        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        let runningPaths = Set(running.compactMap { $0.bundleURL?.path })
+        let running = OpenApps.list
+        let runningPaths = Set(running.compactMap(\.path))
         for entry in o.entries {
             if let place = entry.place {
                 guard Places.isFolder(place) else { continue }
@@ -711,10 +754,9 @@ final class MyDock: ObservableObject {
             for app in running {
                 // Only real apps, each once: a tool without an app bundle (like a test build) is no app of the Dock,
                 // and two copies of one app would give two tiles with the same id.
-                guard let url = app.bundleURL, Self.isDockApp(path: url.path, id: app.bundleIdentifier),
-                      !kept.contains(url.path), seen.insert(url.path).inserted else { continue }
-                let path = url.path
-                list.append(DockTile(id: "run:" + path, path: path, name: app.localizedName ?? Apps.name(of: path), isRunning: true, lineBefore: first && !list.isEmpty))
+                guard let path = app.path, Self.isDockApp(path: path, id: app.id),
+                      !kept.contains(path), seen.insert(path).inserted else { continue }
+                list.append(DockTile(id: "run:" + path, path: path, name: app.name ?? Apps.name(of: path), isRunning: true, lineBefore: first && !list.isEmpty))
                 first = false
             }
         }
@@ -891,6 +933,9 @@ final class MyDock: ObservableObject {
         NSScreen.screens.first { key != nil && $0.key == key } ?? NSScreen.screens.first
     }
 
+    /// Rounded up to a whole number of steps.
+    static func stepped(_ length: Double, _ step: Double) -> Double { (length / step).rounded(.up) * step }
+
     /// The height of a name under an icon, when names show.
     static func nameHeight(size: Double) -> Double { min(12, max(9, size * 0.2)) + 10 }
 
@@ -913,8 +958,9 @@ final class MyDock: ObservableObject {
         for (key, screen) in keyed {
             let visible = screen.visibleFrame
             // Room for the magnified icons and their name; that part is see-through and clicks go through it.
-            let along = min(Self.barLength(tiles: tiles, size: size, spacing: o.spacing) + size * 1.4 + 60, (o.edge == .bottom ? visible.width : visible.height))
-            let across = size * 1.75 + 46 + (o.showsNames ? Self.nameHeight(size: size) : 0)
+            // In steps: another size for the window costs a lot, and a slider would ask for one at every point it moves.
+            let along = min(Self.stepped(Self.barLength(tiles: tiles, size: size, spacing: o.spacing) + size * 1.4 + 60, 120), (o.edge == .bottom ? visible.width : visible.height))
+            let across = Self.stepped(size * 1.75 + 46 + (o.showsNames ? Self.nameHeight(size: size) : 0), 24)
             var frame: NSRect
             switch o.edge {
             case .bottom: frame = NSRect(x: visible.midX - along / 2, y: visible.minY + 2, width: along, height: across)
@@ -923,10 +969,10 @@ final class MyDock: ObservableObject {
             }
             frame = frame.integral
             if let panel = panels[key] {
-                if panel.frame != frame { panel.setFrame(frame, display: true) }
+                if panel.frame != frame { panel.setFrame(frame, display: false) }
             } else {
                 let panel = DockPanel()
-                panel.contentView = NSHostingView(rootView: DockBar(dock: self, settings: settings, screen: key))
+                panel.contentView = PlainHosting(rootView: DockBar(dock: self, settings: settings, screen: key))
                 panel.setFrame(frame, display: false)
                 panel.ignoresMouseEvents = tucked
                 panels[key] = panel
@@ -1350,7 +1396,7 @@ struct TileView: View {
                 }
                 return true
             }
-            .contextMenu { menu }
+            .contextMenu { TileMenu(dock: dock, tile: tile) }
             .accessibilityElement()
             .accessibilityLabel(tile.name)
             .accessibilityAddTraits(.isButton)
@@ -1383,7 +1429,15 @@ struct TileView: View {
         }
     }
 
-    @ViewBuilder private var menu: some View {
+}
+
+/// The right-click menu of an icon. A view of its own, so it is only made when the menu opens: it asks macOS
+/// about open apps, Ikooniko and recent files, which is too slow for every picture of a moving icon.
+struct TileMenu: View {
+    let dock: MyDock
+    let tile: DockTile
+
+    var body: some View {
         if let path = tile.path {
             Button(L("Open")) { Apps.open(path) }
             let recent = RecentFiles.shared.files(for: path)
@@ -1398,7 +1452,7 @@ struct TileView: View {
             if IkoonikoLink.isInstalled, IkoonikoLink.canChange(path) {
                 Button(L("Another icon in Ikooniko…")) { IkoonikoLink.shared.changeIcon(of: path) }
             }
-            if tile.isRunning, let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == path }) {
+            if tile.isRunning, let app = OpenApps.list.first(where: { $0.path == path })?.app {
                 Button(L("Quit")) { app.terminate() }
             }
             if !dock.isLocked {

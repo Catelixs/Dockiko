@@ -555,10 +555,8 @@ struct OpenNowRow: View {
     var body: some View {
         let kept = Set(entries.compactMap(\.path))
         let _ = dock.appsChanged
-        let open = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
-            .compactMap { $0.bundleURL }.filter { $0.pathExtension == "app" && !kept.contains($0.path) }
-            .map(\.path)
+        let open = OpenApps.list.filter { $0.id != Bundle.main.bundleIdentifier }.compactMap(\.path)
+            .filter { $0.hasSuffix(".app") && !kept.contains($0) }
         let paths = Array(NSOrderedSet(array: open)) as? [String] ?? open
         if !paths.isEmpty {
             HStack(spacing: 8) {
@@ -584,10 +582,36 @@ struct OpenNowRow: View {
     }
 }
 
-struct MyDockPage: View {
+/// What can be put back on the page My Dock. On its own, because My Dock tells about every move of the mouse
+/// over it: the whole page would be drawn again each time.
+struct PutBackHints: View {
+    @ObservedObject private var myDock = MyDock.shared
+
+    var body: some View {
+        if let removed = myDock.lastRemoved {
+            Hint(text: L("“%@” was removed from My Dock.", removed.entry.title), button: L("Put back")) { myDock.undoRemove() }
+        }
+        if myDock.canUndoTidy {
+            Hint(text: L("My Dock is tidied up."), button: L("Put back as it was")) { myDock.undoTidy() }
+        }
+    }
+}
+
+struct SameEdgeHint: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var real = RealDock.shared
-    @ObservedObject private var myDock = MyDock.shared
+
+    var body: some View {
+        let my = settings.values.myDock
+        if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
+            Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
+                 button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
+        }
+    }
+}
+
+struct MyDockPage: View {
+    @ObservedObject var settings: AppSettings
     @ObservedObject private var state = ViewState.shared
     @Local private var openFolder: UUID?
 
@@ -682,12 +706,7 @@ struct MyDockPage: View {
         Card(title: L("Edit My Dock"), subtitle: L("Drag to change the order, also of Finder and the Trash. You can also drop apps on My Dock itself.")) {
             DockEditorPreview(settings: settings)
             OpenNowRow(entries: my.entries)
-            if let removed = myDock.lastRemoved {
-                Hint(text: L("“%@” was removed from My Dock.", removed.entry.title), button: L("Put back")) { myDock.undoRemove() }
-            }
-            if myDock.canUndoTidy {
-                Hint(text: L("My Dock is tidied up."), button: L("Put back as it was")) { myDock.undoTidy() }
-            }
+            PutBackHints()
             HStack(spacing: 12) {
                 Button { state.showsTidy = true } label: { Label(L("Tidy up my Dock…"), systemImage: "wand.and.stars") }
                     .disabled(my.entries.isEmpty)
@@ -780,10 +799,7 @@ struct MyDockPage: View {
             SwitchRow(L("Hide My Dock automatically"), help: L("My Dock slides away over the edge, and comes back when you move the mouse to that edge."),
                       Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
             SwitchRow(L("Hide the real Dock"), help: L("The real Dock hides and no longer comes up at the edge, so My Dock takes its place. Press ⌥⌘D to show it, and again to hide it. Windows you make small go into their app in My Dock. Turn this off, or quit Dockiko, and it comes back as it was."), settings.binding(\.myDock.hidesRealDock))
-            if my.isOn && !my.hidesRealDock && real.current.autohide && real.current.edge == my.edge {
-                Hint(text: L("Your real Dock also hides at this edge, so it can slide over My Dock. Let Dockiko hide it, or choose another place."),
-                     button: L("Hide the real Dock")) { settings.change { $0.myDock.hidesRealDock = true } }
-            }
+            SameEdgeHint(settings: settings)
             HStack(spacing: 12) {
                 Picker(L("Show and hide My Dock with"), selection: settings.binding(\.myDockKey)) {
                     ForEach(MyDockKey.allCases) { Text($0.title).tag($0) }

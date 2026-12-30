@@ -357,6 +357,13 @@ enum SelfTest {
         check("no ready-made choice while My Dock hides the real Dock", restarts == hiddenRestarts && !dock.hasChanges)
         dock.myDockHides = false
 
+        OpenApps.forget()
+        _ = OpenApps.list
+        let asked = OpenApps.asked
+        for _ in 0..<1000 { _ = OpenApps.list }
+        check("open apps are not asked again for every picture", OpenApps.asked <= asked + 1)
+        check("the window of My Dock grows in steps, never too small", MyDock.stepped(481, 120) == 600 && MyDock.stepped(480, 120) == 480)
+
         let quitBefore = restarts
         dock.set(.forMyDock)
         domain.sync()

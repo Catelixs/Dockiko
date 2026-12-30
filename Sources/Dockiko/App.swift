@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 MyDock.shared.hovered = tiles[n].id
             }
         }
+        if CommandLine.arguments.contains("--smooth-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SmoothTest.run() } }
         if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTest.run() } }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Updates.shared.checkDaily() }
@@ -199,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             new.isReleasedWhenClosed = false
             new.delegate = self
             new.appearance = settings.values.uiAppearance.appearance
-            new.contentView = NSHostingView(rootView: MainView(settings: settings, state: ViewState.shared))
+            new.contentView = PlainHosting(rootView: MainView(settings: settings, state: ViewState.shared))
             new.setFrameAutosaveName("Dockiko")
             if !new.setFrameUsingName("Dockiko") { new.center() }
             window = new
