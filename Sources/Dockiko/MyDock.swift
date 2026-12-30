@@ -230,6 +230,9 @@ struct MyDockSettings: Codable, Equatable {
     /// The edge around the bar: its thickness (0: none) and colour (nil: white, as the theme has it).
     var border = 1.0
     var borderColour: UInt32?
+    /// What the theme Glass is made of, and a colour in the real glass (nil: none).
+    var glass = DockGlass.blur
+    var glassTint: UInt32?
     /// The name of each app under its icon.
     var showsNames = false
     /// How it moves.
@@ -287,6 +290,8 @@ struct MyDockSettings: Codable, Equatable {
         blur = c.value(.blur, d.blur)
         border = Self.clamp(c.value(.border, d.border), Self.borders, else: d.border)
         borderColour = c.value(.borderColour, d.borderColour).map { $0 & 0xFFFFFF }
+        glass = c.value(.glass, d.glass)
+        glassTint = c.value(.glassTint, nil as UInt32?).map { $0 & 0xFFFFFF }
         showsNames = c.value(.showsNames, d.showsNames)
         everyScreen = c.value(.everyScreen, d.everyScreen)
         movement = c.value(.movement, d.movement)
@@ -495,6 +500,9 @@ struct DockBackground: View {
     var borderColour: UInt32?
     /// Your own two colours to show (a ready-made look); otherwise the ones in the settings.
     var own: MatchedLook?
+    /// What Glass is made of, for a look that is not chosen yet; otherwise the one in the settings.
+    var glass: DockGlass?
+    var glassTint: UInt32?
     @ObservedObject private var wallpaper = WallpaperColour.shared
 
     static func isDark(_ theme: DockTheme, wallpaper: NSColor = WallpaperColour.shared.colour) -> Bool {
@@ -518,8 +526,16 @@ struct DockBackground: View {
                 LinearGradient(colors: [Color(hex: 0xFFC83D), Color(hex: 0xFF8A3D), Color(hex: 0xFF6A3D)], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.94)
                 RadialGradient(colors: [.white.opacity(0.35), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
             case .glass:
-                if blur { Blur() }
-                Color.white.opacity(blur ? 0.06 : 0.3)
+                let my = AppSettings.shared.values.myDock, kind = (glass ?? my.glass).shown
+                if blur, kind != .blur, #available(macOS 26, *) {
+                    RealGlass(clear: kind == .clear, corner: corner)
+                    // Drawn over it: macOS leaves its own tint out in a window that is not active, which My Dock never is.
+                    // Thin, because more would hide what makes it glass.
+                    if let tint = glass == nil ? my.glassTint : glassTint { Color(hex: tint).opacity(0.3) }
+                } else {
+                    if blur { Blur() }
+                    Color.white.opacity(blur ? 0.06 : 0.3)
+                }
             case .night:
                 LinearGradient(colors: [Color(hex: 0x2A2170), Color(hex: 0x1A1442), Color(hex: 0x0F0B2A)], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.95)
                 RadialGradient(colors: [Color(hex: 0x8E7CFF).opacity(0.3), .clear], center: .top, startRadius: 0, endRadius: 240)

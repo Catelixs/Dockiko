@@ -655,9 +655,25 @@ enum SelfTest {
         let damaged = #"{"myLooks": [{"id": "x", "title": "Ok", "theme": "night"}, {"title": 5}, {"id": "y", "theme": "match"}]}"#
         let prefs = try? JSONDecoder().decode(Preferences.self, from: Data(damaged.utf8))
         check("a damaged own look never takes the others with it", prefs?.myLooks.count == 3 && prefs?.myLooks[0].theme == .night && prefs?.myLooks[2].theme == .glass)
-        settings.change { DockLook.normalShape(&$0.myDock) }
-        let d = MyDockSettings(), my = settings.values.myDock
-        check("Back to normal puts the finer settings back", my.opacity == d.opacity && my.spacing == d.spacing && my.borderColour == nil && my.shadow == d.shadow)
+        settings.change { $0.myDock.borderColour = 0x123456; $0.myDock.opacity = 0.4; DockLook.mac.apply(to: &$0.myDock) }
+        let my = settings.values.myDock
+        check("Back to normal looks like macOS, with the finer settings put back", DockLook.mac.isUsed(by: my) && my.opacity == 1 && my.borderColour == nil)
+        // The start for someone new, and what stays for who already has Dockiko.
+        var dock = RealDockValues(), begun = MyDockSettings()
+        (dock.size, dock.edge, dock.magnifies) = (57, .left, true)
+        DockLook.start(&begun, like: dock)
+        check("someone new starts with glass, as big and at the same side as the real Dock", begun.theme == .glass && begun.glass == .real && begun.iconSize == 57 && begun.edge == .left && begun.magnifies && !begun.isOn)
+        dock.size = 16
+        DockLook.start(&begun, like: dock)
+        check("a tiny real Dock gives the smallest My Dock", begun.iconSize == MyDockSettings.sizes.lowerBound)
+        let before = try? JSONDecoder().decode(MyDockSettings.self, from: Data(#"{"isOn":true,"theme":"glass"}"#.utf8))
+        let strange = try? JSONDecoder().decode(MyDockSettings.self, from: Data(#"{"theme":"glass","glass":"jelly","glassTint":4294967295}"#.utf8))
+        check("who already had Glass keeps the soft blur", before?.theme == .glass && before?.glass == .blur)
+        check("a kind of glass that does not exist is the soft blur", strange?.glass == .blur && strange?.glassTint == 0xFFFFFF)
+        begun.glassTint = 0x3366FF
+        var shared = MyDockSettings()
+        DockFile(begun).apply(to: &shared)
+        check("a Dock file and a look keep the glass and its colour", shared.glass == .real && shared.glassTint == 0x3366FF && DockLook(saving: begun, title: "x").isUsed(by: begun))
         // Every screen.
         settings.change { $0.myDock.everyScreen = true }
         check("on every screen, every screen gets a My Dock", MyDock.shared.screensInUse.count == NSScreen.screens.count)

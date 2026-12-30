@@ -133,6 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if settings.isDamaged { ViewState.shared.message = L("Your settings could not be read. A copy of the file was kept, and Dockiko started fresh.") }
         if AppInfo.isRunningFromDownload { ViewState.shared.message = L("Tip: drag Dockiko to Applications, so it can open at login and update itself.") }
 
+        // Someone new starts with a Dock like the one of macOS. Who already uses Dockiko keeps the look they have.
+        if settings.isFirstStart { settings.change { DockLook.start(&$0.myDock, like: RealDock.shared.current) } }
         MyDock.shared.start()
         Search.shared.start()
         // Profiles that switch by themselves: never in a test copy, where it could follow the apps of the person testing.

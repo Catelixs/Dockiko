@@ -833,6 +833,12 @@ struct MyDockAppearance: View {
         })
     }
 
+    private var glassTint: Binding<Color> {
+        Binding(get: { Color(hex: settings.values.myDock.glassTint ?? 0xFFFFFF) }, set: { colour in
+            if let hex = Self.hex(colour) { settings.change { $0.myDock.glassTint = hex } }
+        })
+    }
+
     var body: some View {
         let my = settings.values.myDock
         Card {
@@ -872,8 +878,8 @@ struct MyDockAppearance: View {
             ResetButton {
                 settings.change { prefs in
                     let d = MyDockSettings()
-                    DockLook.normalShape(&prefs.myDock)
-                    (prefs.myDock.theme, prefs.myDock.own, prefs.myDock.followsWallpaper) = (d.theme, d.own, d.followsWallpaper)
+                    DockLook.mac.apply(to: &prefs.myDock)
+                    (prefs.myDock.own, prefs.myDock.followsWallpaper) = (d.own, d.followsWallpaper)
                     (prefs.myDock.iconSize, prefs.myDock.showsNames) = (d.iconSize, d.showsNames)
                 }
             }
@@ -895,6 +901,17 @@ struct MyDockAppearance: View {
             .labelsHidden().frame(width: 220)
         }
         .id("theme")
+        if my.theme == .glass && DockGlass.isPossible {
+            PickerRow(title: L("Kind of glass"), help: L("Glass of macOS is the glass the Mac itself uses. Older versions of macOS show the soft blur."), selection: settings.binding(\.myDock.glass)) {
+                ForEach(DockGlass.allCases) { Text($0.title).tag($0) }
+            }
+            if my.glass != .blur {
+                ControlRow(title: L("Colour in the glass")) {
+                    if my.glassTint != nil { Button(L("No colour")) { settings.change { $0.myDock.glassTint = nil } } }
+                    ColorPicker(L("Colour in the glass"), selection: glassTint, supportsOpacity: false).labelsHidden()
+                }
+            }
+        }
         if my.theme == .own {
             ControlRow(title: L("Your own colours")) {
                 if let match = my.match {

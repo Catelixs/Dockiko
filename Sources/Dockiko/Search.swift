@@ -673,7 +673,9 @@ struct SearchView: View {
                 }
                 field(ink: ink)
             }
-            .background(DockBackground(theme: theme, corner: 22, blur: !settings.values.calm))
+            // Here is text to read: the clear glass would let too much through.
+            .background(DockBackground(theme: theme, corner: 22, blur: !settings.values.calm,
+                                       glass: settings.values.myDock.glass == .blur ? .blur : .real, glassTint: settings.values.myDock.glassTint))
             .padding(18)
             .offset(y: search.appearing ? 0 : 26)
             .opacity(search.appearing ? 1 : 0)

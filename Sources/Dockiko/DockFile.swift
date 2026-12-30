@@ -31,8 +31,11 @@ struct DockFile: Codable, Equatable {
     var blur: Bool
     var border: Double
     var borderColour: UInt32?
+    var glass: DockGlass
+    var glassTint: UInt32?
 
     init(_ my: MyDockSettings) {
+        (glass, glassTint) = (my.glass, my.glassTint)
         (own, autoHides) = (my.own, my.autoHides)
         (opacity, roundness, spacing, dots, shadow, showsNames) = (my.opacity, my.roundness, my.spacing, my.dots, my.shadow, my.showsNames)
         (blur, border, borderColour, hover) = (my.blur, my.border, my.borderColour, my.hover)
@@ -66,6 +69,8 @@ struct DockFile: Codable, Equatable {
         blur = c.value(.blur, d.blur)
         border = c.value(.border, d.border)
         borderColour = c.value(.borderColour, nil as UInt32?)
+        glass = c.value(.glass, d.glass)
+        glassTint = c.value(.glassTint, nil as UInt32?)
     }
 
     enum Problem: Error { case notADock, tooBig }
@@ -119,6 +124,8 @@ struct DockFile: Codable, Equatable {
         my.blur = blur
         my.border = MyDockSettings.clamp(border, MyDockSettings.borders, else: 1)
         my.borderColour = borderColour.map { $0 & 0xFFFFFF }
+        my.glass = glass
+        my.glassTint = glassTint.map { $0 & 0xFFFFFF }
         my.showsNames = showsNames
         if my.theme == .match && my.match == nil { my.theme = .glass }
         my.isFilled = true

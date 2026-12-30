@@ -25,12 +25,15 @@ struct DockLook: Identifiable, Equatable, Codable {
     var blur = true
     var border = 1.0
     var borderColour: UInt32?
+    var glass = DockGlass.blur
+    var glassTint: UInt32?
 
     init(id: String, title: String, theme: DockTheme, own: MatchedLook? = nil, opacity: Double = 1, roundness: Double = 1, spacing: Double = 0.18,
          dots: DotStyle = .glow, shadow: Double = 1, effect: OpenEffect = .bounce, magnifies: Bool = true, hover: HoverEffect = .magnify,
-         border: Double = 1, borderColour: UInt32? = nil) {
+         border: Double = 1, borderColour: UInt32? = nil, glass: DockGlass = .blur) {
         (self.id, self.title, self.theme, self.own, self.opacity, self.roundness, self.spacing) = (id, title, theme, own, opacity, roundness, spacing)
         self.hover = hover == .none ? .magnify : hover
+        self.glass = glass
         (self.dots, self.shadow, self.effect, self.magnifies, self.border, self.borderColour) = (dots, shadow, effect, magnifies, border, borderColour)
     }
 
@@ -40,7 +43,7 @@ struct DockLook: Identifiable, Equatable, Codable {
                   own: my.theme == .match ? my.match.map { .own(top: $0.top, bottom: $0.bottom) } : my.theme == .own ? my.own : nil,
                   opacity: my.opacity, roundness: my.roundness, spacing: my.spacing, dots: my.dots, shadow: my.shadow,
                   effect: my.openEffect, magnifies: my.magnifies, hover: my.hover, border: my.border, borderColour: my.borderColour)
-        blur = my.blur
+        (blur, glass, glassTint) = (my.blur, my.glass, my.glassTint)
     }
 
     init(from decoder: Decoder) throws {
@@ -63,17 +66,34 @@ struct DockLook: Identifiable, Equatable, Codable {
         blur = c.value(.blur, d.blur)
         border = MyDockSettings.clamp(c.value(.border, d.border), MyDockSettings.borders, else: d.border)
         borderColour = c.value(.borderColour, nil as UInt32?).map { $0 & 0xFFFFFF }
+        glass = c.value(.glass, d.glass)
+        glassTint = c.value(.glassTint, nil as UInt32?).map { $0 & 0xFFFFFF }
     }
 
     static var builtIn: [DockLook] {
-        [DockLook(id: "sunny", title: L("Sunny"), theme: .sun),
-         DockLook(id: "glass", title: L("Clear glass"), theme: .glass, opacity: 0.85, roundness: 1.25, dots: .spark, effect: .pop, hover: .rise),
+        [mac,
+         DockLook(id: "sunny", title: L("Sunny"), theme: .sun),
+         DockLook(id: "glass", title: L("Clear glass"), theme: .glass, roundness: 1.25, dots: .spark, effect: .pop, hover: .rise, border: 0, glass: .clear),
          DockLook(id: "night", title: L("Night light"), theme: .night, roundness: 0.8, dots: .glow, shadow: 1.6, effect: .glow, hover: .glow, borderColour: 0x8E7CFF),
          DockLook(id: "minimal", title: L("Minimal"), theme: .glass, opacity: 0.45, roundness: 0.5, spacing: 0.1, dots: .line, shadow: 0, effect: .none, magnifies: false, border: 0),
          DockLook(id: "candy", title: L("Candy"), theme: .own, own: .own(top: 0xFF9AD5, bottom: 0x9B6BFF), roundness: 1.3, spacing: 0.24, dots: .heart, effect: .wiggle, hover: .tilt, border: 2),
          DockLook(id: "ocean", title: L("Ocean"), theme: .own, own: .own(top: 0x3DD6FF, bottom: 0x2A5BD7), roundness: 1.1, dots: .trio, effect: .hop, hover: .wave),
          DockLook(id: "forest", title: L("Forest"), theme: .own, own: .own(top: 0x9BE15D, bottom: 0x2E8B57), roundness: 0.8, dots: .spark, hover: .rise),
          DockLook(id: "wallpaper", title: L("Like the wallpaper"), theme: .wallpaper, opacity: 0.9, roundness: 1.15, dots: .rainbow, effect: .pop)]
+    }
+
+    /// As close to the Dock of macOS as possible: its glass, small dots, and bigger under the mouse only when the real Dock does that.
+    static var mac: DockLook {
+        DockLook(id: "mac", title: L("Like macOS"), theme: .glass, roundness: 1.3, spacing: 0.1, dots: .dot, shadow: 0.5,
+                 magnifies: RealDock.shared.current.magnifies, border: 0, glass: .real)
+    }
+
+    /// How My Dock starts for someone new: like macOS, as big and at the same side as the real Dock is now.
+    static func start(_ my: inout MyDockSettings, like dock: RealDockValues) {
+        mac.apply(to: &my)
+        my.magnifies = dock.magnifies
+        my.iconSize = MyDockSettings.clamp(dock.size, MyDockSettings.sizes, else: my.iconSize)
+        my.edge = dock.edge
     }
 
     /// The ready-made looks, then your own.
@@ -87,6 +107,8 @@ struct DockLook: Identifiable, Equatable, Codable {
         (my.opacity, my.roundness, my.spacing, my.dots, my.shadow) = (opacity, roundness, spacing, dots, shadow)
         (my.openEffect, my.magnifies, my.blur, my.border, my.borderColour) = (effect, magnifies, blur, border, borderColour)
         my.hover = hover
+        // What glass is made of only matters in a look of glass; the others leave your choice as it is.
+        if theme == .glass { (my.glass, my.glassTint) = (glass, glassTint) }
     }
 
     /// My Dock with this look, for a preview.
@@ -117,13 +139,6 @@ struct DockLook: Identifiable, Equatable, Codable {
         prefs.myLooks.append(look)
         return look.id
     }
-
-    /// Back to how My Dock looks without changes: the finer settings only, the theme stays.
-    static func normalShape(_ my: inout MyDockSettings) {
-        let d = MyDockSettings()
-        (my.opacity, my.roundness, my.spacing, my.dots, my.shadow) = (d.opacity, d.roundness, d.spacing, d.dots, d.shadow)
-        (my.blur, my.border, my.borderColour) = (d.blur, d.border, d.borderColour)
-    }
 }
 
 /// The background of My Dock with all its finer settings: see-through, blur, edge and shadow.
@@ -139,7 +154,7 @@ struct MyDockBackground: View {
         ZStack {
             // Colour themes that are see-through get a blur below, so what shows through stays calm.
             if my.blur && !calm && !blursItself && my.opacity < 0.99 { DockBackground.Blur().clipShape(shape) }
-            DockBackground(theme: my.theme, corner: corner, shadow: 0, blur: my.blur && !calm, border: 0, own: my.own).opacity(my.opacity)
+            DockBackground(theme: my.theme, corner: corner, shadow: 0, blur: my.blur && !calm, border: 0, own: my.own, glass: my.glass, glassTint: my.glassTint).opacity(my.opacity)
         }
         .overlay(shape.strokeBorder(my.borderColour.map { Color(hex: $0) } ?? .white.opacity(my.theme == .night ? 0.16 : 0.38), lineWidth: my.border))
         .shadow(color: .black.opacity(min(0.25 * my.shadow, 0.6)), radius: 12 * max(my.shadow, 0.5), y: 4 * my.shadow)
@@ -262,7 +277,7 @@ struct DockMenu: View {
         }
         Toggle(L("Lock My Dock"), isOn: settings.binding(\.dockLocked))
         if !settings.values.dockLocked { Button(L("Tidy up my Dock…")) { MyDock.showTidy() } }
-        Button(L("Back to the normal look")) { settings.change { DockLook.normalShape(&$0.myDock); $0.myDock.theme = MyDockSettings().theme } }
+        Button(L("Back to the normal look")) { settings.change { DockLook.mac.apply(to: &$0.myDock) } }
         Divider()
         Button(L("Turn off My Dock")) { settings.change { $0.myDock.isOn = false } }
         Button(L("Settings for My Dock…")) { AppDelegate.shared?.openWindow(tab: .myDock) }
