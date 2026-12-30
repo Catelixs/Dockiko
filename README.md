@@ -26,7 +26,7 @@ Pick a ready-made look with one click, or make one yourself. **Find match** take
 
 <br>
 
-<img src="docs/images/readme/glass-en.svg" width="100%" alt="Love the look of macOS? Real glass: a glass Dock with coloured hills shining through">
+<img src="docs/images/readme/glass-en.svg" width="100%" alt="Love the look of macOS? See-through: a glass Dock with coloured hills shining through">
 
 The real glass needs macOS 26 or newer. Older Macs get a soft blur.
 

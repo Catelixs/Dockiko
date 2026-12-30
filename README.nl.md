@@ -26,7 +26,7 @@ Kies met één klik een look die al klaarstaat, of maak er zelf een. **Zoek een 
 
 <br>
 
-<img src="docs/images/readme/glass-nl.svg" width="100%" alt="Fan van het glas van macOS? Echt glas: een glazen Dock waar gekleurde heuvels doorheen schijnen">
+<img src="docs/images/readme/glass-nl.svg" width="100%" alt="Fan van het glas van macOS? Doorzichtig: een glazen Dock waar gekleurde heuvels doorheen schijnen">
 
 Voor het echte glas heb je macOS 26 of nieuwer nodig. Oudere Macs krijgen een zachte vervaging.
 
