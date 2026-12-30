@@ -315,7 +315,7 @@ enum Family {
         Member(name: "Velieko", bundleID: "io.github.catelixs.velieko", symbol: "photo.on.rectangle.angled", words: ["wallpaper", "background", "achtergrond", "video"]),
         Member(name: "Curviko", bundleID: "io.github.catelixs.curviko", symbol: "cursorarrow.motionlines", words: ["cursor", "mouse", "muis", "pointer"]),
         Member(name: "Widiko", bundleID: "io.github.catelixs.widiko", symbol: "square.grid.2x2", words: ["widget", "widgets", "clock", "klok", "weather", "weer"]),
-        Member(name: "Ikooniko", bundleID: "io.github.catelixs.ikooniko", symbol: "app.gift.fill", words: ["icon", "icons", "icoon", "iconen", "folder", "map"]),
+        Member(name: "Ikooniko", bundleID: "io.github.catelixs.ikooniko", symbol: "folder.fill", words: ["icon", "icons", "icoon", "iconen", "folder", "map"]),
     ]
 
     static func path(_ member: Member) -> String? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: member.bundleID)?.path }

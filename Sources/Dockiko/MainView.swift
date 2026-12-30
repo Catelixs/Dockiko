@@ -973,7 +973,7 @@ struct SettingsPage: View {
             Text(L("Dockiko is free and part of the Catelixs family. All source code is on GitHub. No account, no tracking, nothing is counted.")).font(.callout).foregroundColor(.secondary)
             VStack(alignment: .leading, spacing: 8) {
                 Label(L("Dockiko only uses the settings macOS itself has for the Dock. It never asks you to turn off any security."), systemImage: "lock.shield")
-                Label(L("Other app icons are Ikooniko's work: Dockiko shows the icons your apps have."), systemImage: "app.gift")
+                Label(L("Other app icons are Ikooniko's work: Dockiko shows the icons your apps have."), systemImage: "folder")
                 Label(L("Dockiko works without internet and counts nothing. Only the daily update check asks GitHub for the newest version; you can turn it off in Settings."), systemImage: "wifi.slash")
             }
             .font(.callout).foregroundColor(.secondary)
