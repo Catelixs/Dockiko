@@ -642,7 +642,7 @@ struct DockEditorPreview: View {
             // As big as in My Dock, in proportion; smaller when there are more apps than fit here.
             GeometryReader { geo in
                 let my = settings.values.myDock
-                let side = min(my.iconSize * 0.72, geo.size.width / units, geo.size.height / (my.showsNames ? 1.9 : 1.4))
+                let side = min(my.iconSize * 0.72, geo.size.width / units, geo.size.height / (my.showsNames ? 1.9 : 1.45))
                 Group { if side < 12 { bar(12) } else { row(side) } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -710,10 +710,10 @@ struct DockEditorPreview: View {
                 .overlay(alignment: .bottom) {
                     if let path = entry.path, open.contains(path) {
                         RunningMark(style: my.dots, size: side, edge: .bottom, dark: dark, accent: Color(hex: my.accent))
-                            .fixedSize().frame(width: 0, height: 0).offset(y: side * (my.showsNames ? 0.12 : 0.08))
+                            .fixedSize().frame(width: 0, height: 0).offset(y: my.dots.middle(size: side, names: my.showsNames))
                     }
                 }
-                .padding(.bottom, my.showsNames ? side * 0.46 : 0)
+                .padding(.bottom, my.showsNames ? my.dots.nameGap(size: side) + max(6, side * 0.2) + 3 : 0)
                 .overlay(alignment: .bottom) {
                     if my.showsNames && entry.space == nil {
                         Text(entry.title).font(.system(size: max(6, side * 0.2), weight: .medium)).lineLimit(1)
@@ -725,7 +725,7 @@ struct DockEditorPreview: View {
                 Text(entries == nil ? L("Empty: add apps.") : L("Empty: tick something to keep.")).font(.callout).foregroundColor(dark ? .white.opacity(0.7) : .black.opacity(0.6)).frame(height: 34)
             }
         }
-        .padding(.horizontal, side * 0.25).padding(.vertical, side * 0.18)
+        .padding(.horizontal, side * 0.25).padding(.top, side * 0.16).padding(.bottom, my.showsNames ? side * 0.16 : my.dots.room(size: side))
         .background(MyDockBackground(my: my, corner: min(side * 0.38 * my.roundness, side * 0.68)))
         .padding(.vertical, 4)
     }
@@ -842,9 +842,7 @@ struct MyDockAppearance: View {
             SliderRow(title: L("Room between the icons"), value: settings.binding(\.myDock.spacing), range: MyDockSettings.spacings, unit: "%", factor: 100)
             SliderRow(title: L("See-through"), value: Binding(get: { 1 - my.opacity }, set: { new in settings.change { $0.myDock.opacity = 1 - new } }),
                       range: (1 - MyDockSettings.opacities.upperBound)...(1 - MyDockSettings.opacities.lowerBound), unit: "%", factor: 100)
-            PickerRow(title: L("Under open apps"), selection: settings.binding(\.myDock.dots)) {
-                ForEach(DotStyle.allCases) { Text($0.title).tag($0) }
-            }
+            MarkRow(settings: settings)
             SwitchRow(L("Names under the icons"), settings.binding(\.myDock.showsNames))
             Divider()
             DisclosureGroup(isExpanded: $showsMore) {
@@ -906,6 +904,55 @@ struct MyDockAppearance: View {
     }
 }
 
+/// The mark under open apps, or a picture of your own.
+struct MarkRow: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject private var own = OwnMark.shared
+
+    var body: some View {
+        let dots = settings.values.myDock.dots
+        ControlRow(title: L("Under open apps"), help: L("Your own can be a picture or a GIF. Dockiko makes it small and cuts off the empty edge, so it fits; the file itself stays as it is.")) {
+            Button(own.exists ? L("Another picture…") : L("Your own…")) { OwnMark.choose() }
+            Picker(L("Under open apps"), selection: settings.binding(\.myDock.dots)) {
+                ForEach(DotStyle.allCases.filter { $0 != .own || own.exists || dots == .own }) { Text($0.title).tag($0) }
+            }
+            .labelsHidden().frame(width: 220)
+        }
+    }
+}
+
+/// How My Dock moves: a shape, where it shows, and how long it takes.
+struct MovementCard: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        let my = settings.values.myDock
+        Card {
+            ControlRow(title: L("Movement"), help: L("How icons move under the mouse, and how My Dock slides away and comes back.")) {
+                Button(L("Show me")) { MyDock.shared.showMovement() }
+                    .disabled(!my.isOn || !my.magnifies || settings.values.calm)
+                    .help(my.isOn ? L("Moves the first icons of My Dock.") : L("Turn on My Dock to see it."))
+                if my.movement.hasTime { MovementPicture(movement: my.movement) }
+                Picker(L("Movement"), selection: settings.binding(\.myDock.movement.curve)) {
+                    ForEach(MoveCurve.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().frame(width: 220)
+            }
+            if my.movement.hasTime {
+                PickerRow(title: L("Where it shows"), selection: settings.binding(\.myDock.movement.side)) {
+                    ForEach(MoveSide.allCases) { Text($0.title).tag($0) }
+                }
+                SliderRow(title: L("How long"), value: settings.binding(\.myDock.movement.duration), range: Movement.durations, unit: "s", decimals: 2)
+                if my.movement.curve == .ease {
+                    SliderRow(title: L("How strong"), value: settings.binding(\.myDock.movement.strength), range: Movement.strengths, decimals: 1)
+                }
+            }
+            if settings.values.calm { Text(L("Calm mode is on, so nothing moves.")).font(.caption).foregroundColor(.secondary) }
+        }
+        .id("movement")
+    }
+}
+
 /// My Dock › Behaviour: where it is, and what it does.
 struct MyDockBehaviour: View {
     @ObservedObject var settings: AppSettings
@@ -940,6 +987,7 @@ struct MyDockBehaviour: View {
             }
         }
         .id("look")
+        MovementCard(settings: settings)
         Card {
             SwitchRow(L("Hide My Dock automatically"), help: L("My Dock slides away over the edge, and comes back when you move the mouse to that edge."),
                       Binding(get: { my.autoHides }, set: { MyDock.shared.setAutoHides($0) }))
@@ -957,7 +1005,7 @@ struct MyDockBehaviour: View {
             ResetButton {
                 settings.change { prefs in
                     let d = MyDockSettings()
-                    (prefs.myDock.edge, prefs.myDock.magnifies, prefs.myDock.hover) = (d.edge, d.magnifies, d.hover)
+                    (prefs.myDock.edge, prefs.myDock.magnifies, prefs.myDock.hover, prefs.myDock.movement) = (d.edge, d.magnifies, d.hover, d.movement)
                     (prefs.myDock.openEffect, prefs.myDock.showsRunning, prefs.myDock.autoHides) = (d.openEffect, d.showsRunning, d.autoHides)
                     (prefs.myDock.everyScreen, prefs.myDock.screen) = (d.everyScreen, d.screen)
                     (prefs.myDockKey, prefs.dockLocked) = (.off, false)

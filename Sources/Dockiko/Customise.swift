@@ -340,6 +340,8 @@ struct LooksFile: Codable {
 /// The mark under an open app: a soft light in the colour of the theme, a sparkle, a heart, a small rainbow,
 /// three dots, the classic dot or line, or nothing. Drawn once, never animated: it costs nothing while it shows.
 struct RunningMark: View {
+    @ObservedObject private var ownMark = OwnMark.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let style: DotStyle
     let size: Double
     let edge: DockEdge
@@ -349,7 +351,7 @@ struct RunningMark: View {
     var body: some View {
         let along = edge == .bottom
         let plain = dark ? Color.white : Color.black.opacity(0.75)
-        let small = min(max(size * 0.2, 8), 14)
+        let small = DotStyle.spark.height(size: size)
         // On a light bar a soft dark edge keeps a coloured mark visible; on a dark bar a light one.
         let edgeShade = dark ? Color.white.opacity(0.35) : Color.black.opacity(0.35)
         switch style {
@@ -377,6 +379,14 @@ struct RunningMark: View {
             Circle().fill(plain).frame(width: 4.5, height: 4.5)
         case .line:
             Capsule().fill(plain).frame(width: along ? size * 0.3 : 3, height: along ? 3 : size * 0.3)
+        case .own:
+            let side = style.height(size: size)
+            if let frames = ownMark.frames {
+                OwnMarkView(frames: frames, moves: !reduceMotion && !AppSettings.shared.values.calm).frame(width: side, height: side)
+            } else {
+                // The picture is gone, or this look came from someone else.
+                Circle().fill(plain).frame(width: 4.5, height: 4.5)
+            }
         case .none:
             EmptyView()
         }

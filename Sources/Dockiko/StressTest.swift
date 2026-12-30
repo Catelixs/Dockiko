@@ -64,6 +64,10 @@ enum StressTest {
         repeatStep("marks and effects under the mouse", 100) { n in
             settings.change { $0.myDock.dots = DotStyle.allCases[n % DotStyle.allCases.count]; $0.myDock.underMouse = HoverEffect.allCases[n % HoverEffect.allCases.count] }
         }
+        repeatStep("movements", 60) { n in
+            settings.change { $0.myDock.movement.curve = MoveCurve.allCases[n % MoveCurve.allCases.count]; $0.myDock.movement.side = MoveSide.allCases[n % 3]; $0.myDock.movement.duration = 0.05 + Double(n % 5) / 4 }
+            MyDock.shared.showMovement()
+        }
         repeatStep("mouse over the icons 300 times", 300) { n in
             let tiles = MyDock.shared.tiles
             MyDock.shared.hoverScreen = MyDock.shared.screensInUse.first.map { MyDock.panelKey($0, index: 0) } ?? ""

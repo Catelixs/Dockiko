@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import UniformTypeIdentifiers
 
 /// `Dockiko --self-test`: checks the parts that must never go wrong. Works in a temporary folder and a test domain,
 /// so it never touches the real Dock or the real settings.
@@ -186,6 +187,47 @@ enum SelfTest {
         check("an odd version name is not", Updater.release(from: answer(ours, tag: "v1.0; rm")) == nil)
     }
 
+    /// A picture or GIF of your own under open apps.
+    private static func ownMarks() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dockiko-mark-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        /// A see-through picture with one small block, a bit further in each frame.
+        func gif(_ name: String, frames: Int, width: Int = 200, height: Int = 100, empty: Bool = false) -> URL {
+            let url = folder.appendingPathComponent(name)
+            let target = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, frames, nil)!
+            for n in 0..<frames {
+                let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                c.setFillColor(NSColor.red.cgColor)
+                if !empty { c.fill(CGRect(x: 90 + n % 10, y: 40, width: 20, height: 20)) }
+                CGImageDestinationAddImage(target, c.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.05]] as CFDictionary)
+            }
+            CGImageDestinationFinalize(target)
+            return url
+        }
+        let mark = OwnMark(file: folder.appendingPathComponent("Own mark.png"))
+        check("no own mark at the start", !mark.exists)
+        check("a GIF becomes an own mark", mark.take(gif("a.gif", frames: 10)) && mark.frames?.images.count == 10 && mark.frames?.images.first?.width == OwnMark.pixels)
+        if let image = mark.frames?.images.first {
+            let rep = NSBitmapImageRep(cgImage: image)
+            // The block was a tenth of the picture; without the empty edge it fills most of it.
+            check("its empty edge is cut off, so it fits", (rep.colorAt(x: 4, y: 32)?.alphaComponent ?? 0) > 0.9)
+        }
+        let again = OwnMark(file: mark.file)
+        check("it is still there and moving after a restart", again.frames?.images.count == 10 && abs((again.frames?.times.reduce(0, +) ?? 0) - 0.5) < 0.02)
+        check("a long GIF is made shorter but takes as long", { mark.take(gif("long.gif", frames: 150)) && (mark.frames?.images.count ?? 99) <= OwnMark.maxFrames
+            && abs((mark.frames?.times.reduce(0, +) ?? 0) - 7.5) < 0.1 }())
+        let count = mark.frames?.images.count
+        let text = folder.appendingPathComponent("text.gif"), broken = folder.appendingPathComponent("broken.gif"), big = folder.appendingPathComponent("big.png")
+        try? Data("hello".utf8).write(to: text)
+        try? (try? Data(contentsOf: gif("b.gif", frames: 3)))?.prefix(40).write(to: broken)
+        FileManager.default.createFile(atPath: big.path, contents: nil)
+        if let file = try? FileHandle(forWritingTo: big) { try? file.truncate(atOffset: UInt64(OwnMark.maxBytes) + 1); try? file.close() }
+        check("a text, a broken file, an empty picture, a folder or a huge file is refused, and the mark before stays",
+              [text, broken, big, folder, gif("empty.gif", frames: 2, empty: true), folder.appendingPathComponent("gone.gif")].allSatisfy { !mark.take($0) } && mark.frames?.images.count == count)
+        check("a picture that is one line does no harm", mark.take(gif("line.gif", frames: 1, width: 3000, height: 60)))
+    }
+
     /// Every text in the code has a Dutch entry, and no entry is empty.
     private static func translations() {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -364,6 +406,19 @@ enum SelfTest {
         check("open apps are not asked again for every picture", OpenApps.asked <= asked + 1)
         let finder = Apps.icon("/System/Library/CoreServices/Finder.app")
         check("an icon is kept as pictures, so growing asks macOS nothing", finder.representations.count == 3 && finder.representations.allSatisfy { $0 is NSBitmapImageRep })
+        // Marks and movement.
+        check("every mark fits between the icon and the edge, at every size", DotStyle.allCases.allSatisfy { mark in [14.0, 20, 32, 48, 64, 96].allSatisfy { size in
+            let half = mark.height(size: size) / 2, middle = mark.middle(size: size, names: false), room = mark.room(size: size)
+            return room - middle - half >= 2 && middle - half >= -size * 0.09 + 2 && mark.nameGap(size: size) - mark.middle(size: size, names: true) - half >= 1
+        } })
+        check("every movement starts at 0 and ends at 1", MoveCurve.allCases.allSatisfy { curve in MoveSide.allCases.allSatisfy { side in
+            var move = Movement(); (move.curve, move.side) = (curve, side)
+            return abs(move.progress(0)) < 0.002 && abs(move.progress(1) - 1) < 0.002 && abs(move.progress(-5)) < 0.002 && (0...100).allSatisfy { abs(move.progress(Double($0) / 100)) < 1.6 }
+        } })
+        let oddMove = try? JSONDecoder().decode(MyDockSettings.self, from: Data(#"{"movement":{"curve":"loop","duration":1e300,"strength":-4}}"#.utf8)).movement
+        check("odd movements are kept within their range", oddMove?.curve == .spring && oddMove?.duration == 2 && oddMove?.strength == 1)
+        ownMarks()
+
         check("the window of My Dock grows in steps, never too small", MyDock.stepped(481, 120) == 600 && MyDock.stepped(480, 120) == 480)
 
         let quitBefore = restarts

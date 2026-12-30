@@ -114,7 +114,7 @@ struct DockEntry: Codable, Identifiable, Equatable {
 
 /// How an open app is marked under its icon.
 enum DotStyle: String, Codable, CaseIterable, Identifiable {
-    case glow, spark, heart, rainbow, trio, dot, line, none
+    case glow, spark, heart, rainbow, trio, dot, line, own, none
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -125,8 +125,36 @@ enum DotStyle: String, Codable, CaseIterable, Identifiable {
         case .trio: return L("Three dots")
         case .dot: return L("Dot")
         case .line: return L("Line")
+        case .own: return L("Your own picture")
         case .none: return L("None")
         }
+    }
+
+    /// How high the mark is under an icon of this size (at the side of the screen: how wide).
+    func height(size: Double) -> Double {
+        switch self {
+        case .spark, .heart: return min(max(size * 0.2, 8), 14)
+        case .own: return min(max(size * 0.26, 10), 22)
+        case .none: return 0
+        default: return 4.5
+        }
+    }
+
+    /// Most icons have an empty edge of their own; the mark may use it.
+    private static let iconEdge = 0.09
+    private static func air(_ size: Double) -> Double { min(max(size * 0.07, 3), 5) }
+
+    /// Room between the icon and the edge of the bar: enough for the mark with some air on both sides.
+    func room(size: Double) -> Double { max(size * 0.16, height(size: size) + 2 * Self.air(size) - size * Self.iconEdge) }
+
+    /// Room between the icon and its name.
+    func nameGap(size: Double) -> Double { self == .none ? 8 : max(8, height(size: size) + 1.5 * Self.air(size) - size * Self.iconEdge) }
+
+    /// Where the middle of the mark is, counted from the icon: in the middle of the room there is.
+    func middle(size: Double, names: Bool) -> Double {
+        guard names else { return (room(size: size) - size * Self.iconEdge) / 2 }
+        let gap = nameGap(size: size)
+        return gap <= 8 ? 4 : (gap - size * Self.iconEdge) / 2
     }
 }
 
@@ -204,6 +232,8 @@ struct MyDockSettings: Codable, Equatable {
     var borderColour: UInt32?
     /// The name of each app under its icon.
     var showsNames = false
+    /// How it moves.
+    var movement = Movement()
     /// A My Dock on every screen, instead of one.
     var everyScreen = false
 
@@ -259,6 +289,7 @@ struct MyDockSettings: Codable, Equatable {
         borderColour = c.value(.borderColour, d.borderColour).map { $0 & 0xFFFFFF }
         showsNames = c.value(.showsNames, d.showsNames)
         everyScreen = c.value(.everyScreen, d.everyScreen)
+        movement = c.value(.movement, d.movement)
         if theme == .match && match == nil { theme = d.theme }
     }
 
@@ -554,6 +585,23 @@ final class MyDock: ObservableObject {
     /// Pictures for the GitHub page (`--hover`): the icon stays "under the mouse" wherever the real mouse is.
     var pinsHover = false
     #endif
+    /// "Show me": the icons move as if the mouse goes over them.
+    private var isShowing = false
+
+    func showMovement() {
+        guard options.isOn, !isShowing, !isCalm else { return }
+        isShowing = true
+        setTucked(false)
+        hoverScreen = screensInUse.first.map { Self.panelKey($0, index: 0) } ?? ""
+        let wait = max(0.35, min(options.movement.hasTime ? options.movement.duration : 0.35, 1.2))
+        let shown = tiles.filter { $0.entry?.space == nil }.prefix(3).map(\.id)
+        func step(_ n: Int) {
+            guard n < shown.count else { hovered = nil; isShowing = false; return }
+            hovered = shown[n]
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { step(n + 1) }
+        }
+        step(0)
+    }
 
     /// While a name shows, a few times a second: is the mouse still over My Dock? If not, the name goes, also when
     /// the "mouse left" message never came.
@@ -564,6 +612,7 @@ final class MyDock: ObservableObject {
             #if DEBUG
             if self.pinsHover { return }
             #endif
+            if self.isShowing { return }
             let mouse = NSEvent.mouseLocation
             if !self.panels.values.contains(where: { $0.frame.contains(mouse) }) { self.hovered = nil }
         }
@@ -899,7 +948,7 @@ final class MyDock: ObservableObject {
         // Away: clicks go through to what is behind it.
         panels.values.forEach { $0.ignoresMouseEvents = on }
         let motion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || isCalm
-        withAnimation(motion ? nil : on ? .easeIn(duration: 0.22) : .spring(response: 0.3, dampingFraction: 0.82)) { tucked = on }
+        withAnimation(motion ? nil : options.movement.animation(normal: on ? .easeIn(duration: 0.22) : .spring(response: 0.3, dampingFraction: 0.82))) { tucked = on }
     }
 
     private func hide() {
@@ -959,7 +1008,7 @@ final class MyDock: ObservableObject {
     static func stepped(_ length: Double, _ step: Double) -> Double { (length / step).rounded(.up) * step }
 
     /// The height of a name under an icon, when names show.
-    static func nameHeight(size: Double) -> Double { min(12, max(9, size * 0.2)) + 10 }
+    static func nameHeight(size: Double, dots: DotStyle = .none) -> Double { min(12, max(9, size * 0.2)) + 2 + dots.nameGap(size: size) }
 
     /// Puts a My Dock on every screen in use, at the middle of its edge, and takes it away from screens that are
     /// no longer in use (or unplugged).
@@ -982,7 +1031,7 @@ final class MyDock: ObservableObject {
             // Room for the magnified icons and their name; that part is see-through and clicks go through it.
             // In steps: another size for the window costs a lot, and a slider would ask for one at every point it moves.
             let along = min(Self.stepped(Self.barLength(tiles: tiles, size: size, spacing: o.spacing) + size * 1.4 + 60, 120), (o.edge == .bottom ? visible.width : visible.height))
-            let across = Self.stepped(size * 1.75 + 46 + (o.showsNames ? Self.nameHeight(size: size) : 0), 24)
+            let across = Self.stepped(size * 1.59 + 46 + (o.showsNames ? size * 0.16 + Self.nameHeight(size: size, dots: o.dots) : o.dots.room(size: size)), 24)
             var frame: NSRect
             switch o.edge {
             case .bottom: frame = NSRect(x: visible.midX - along / 2, y: visible.minY + 2, width: along, height: across)
@@ -1226,15 +1275,20 @@ struct DockBar: View {
         let vertical = o.edge != .bottom
         let dark = DockBackground.isDark(o.theme)
         let alignment: Alignment = o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing
-        let names = o.showsNames ? MyDock.nameHeight(size: size) : 0
+        let names = o.showsNames ? MyDock.nameHeight(size: size, dots: o.dots) : 0
+        // At the edge of the screen the mark needs its room; with names it sits between icon and name.
+        let outside = o.showsNames ? pad : o.dots.room(size: size)
         // How wide one tile is with its name; at the left or right the bar is that wide, at the bottom that much higher.
         let column = o.showsNames ? size * (1 + o.spacing) - 2 : size
-        let thickness = vertical ? max(size, column) + pad * 2 : size + pad * 2 + names
+        let thickness = vertical ? max(size, column) + pad + outside : size + pad + outside + names
         let content = Group {
             ForEach(Array(dock.tiles.enumerated()), id: \.element.id) { index, tile in
                 if tile.lineBefore {
                     Rectangle().fill((dark ? Color.white : Color.black).opacity(0.25))
                         .frame(width: vertical ? size * 0.7 : 1.5, height: vertical ? 1.5 : size * 0.7)
+                        // Level with the icons, not with the names below them.
+                        .padding(.bottom, vertical ? 0 : names + size * 0.15)
+                        .padding(o.edge == .right ? .trailing : .leading, vertical ? (column - size * 0.7) / 2 : 0)
                 }
                 if let kind = tile.entry?.space {
                     SpaceView(dock: dock, settings: settings, tile: tile, kind: kind, size: size, vertical: vertical, dark: dark, column: column)
@@ -1251,7 +1305,7 @@ struct DockBar: View {
             else { HStack(alignment: .bottom, spacing: size * o.spacing) { content } }
         }
         .padding(vertical ? .vertical : .horizontal, size * 0.25)
-        .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, pad)
+        .padding(o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing, outside)
         .background(alignment: alignment) {
             MyDockBackground(my: o, corner: min(size * 0.38 * o.roundness, thickness / 2), calm: settings.values.calm)
                 .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)
@@ -1259,7 +1313,7 @@ struct DockBar: View {
                 // Right-click on the bar itself, between the icons.
                 .contextMenu { DockMenu(settings: settings) }
         }
-        .animation(reduceMotion || settings.values.calm ? nil : .spring(response: 0.25, dampingFraction: 0.75), value: dock.hovered)
+        .animation(reduceMotion || settings.values.calm ? nil : o.movement.animation(normal: .spring(response: 0.25, dampingFraction: 0.75)), value: dock.hovered)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard !settings.values.dockLocked else { return false }
             for provider in providers {
@@ -1366,7 +1420,7 @@ struct TileView: View {
                 if tile.isRunning {
                     // With names under the icons, the mark sits in the room between icon and name.
                     // Its middle is placed, not its edge: every mark, big or small, sits in the middle of the room it has.
-                    let away = names == nil ? size * 0.035 : 4
+                    let away = dots.middle(size: size, names: names != nil)
                     RunningMark(style: dots, size: size, edge: edge, dark: dark, accent: accent)
                         .fixedSize().frame(width: 0, height: 0)
                         .offset(x: edge == .left ? -away : edge == .right ? away : 0, y: edge == .bottom || names != nil ? away : 0)
@@ -1374,7 +1428,7 @@ struct TileView: View {
             }
         Group {
             if let names {
-                VStack(spacing: 8) {
+                VStack(spacing: dots.nameGap(size: size)) {
                     core
                     Text(tile.name).font(.system(size: min(12, max(9, size * 0.2)), weight: .medium)).lineLimit(1).truncationMode(.middle)
                         .foregroundColor(dark ? .white : .black.opacity(0.8))

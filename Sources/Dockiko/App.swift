@@ -63,7 +63,7 @@ enum AppSection: String, Identifiable {
     static func of(_ anchor: String?, on tab: AppTab) -> AppSection {
         switch (tab, anchor) {
         case (.myDock, "edit"): return .apps
-        case (.myDock, "look"): return .behaviour
+        case (.myDock, "look"), (.myDock, "movement"): return .behaviour
         case (.myDock, "profiles"): return .profiles
         case (.realDock, "hiding"): return .hiding
         case (.realDock, "windows"), (.realDock, "spaces"): return .windows
@@ -256,6 +256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // one for every test run. It shows its window without ever going into the Dock.
         // Also a bare program started without DOCKIKO_HOME (not inside Dockiko.app) stays out of the Dock.
         if !AppInfo.isTest, Bundle.main.bundlePath.hasSuffix(".app") { NSApp.setActivationPolicy(.regular) }
+        // A test copy never takes the keyboard from what someone is typing in.
+        if AppInfo.isTest { window?.orderFrontRegardless(); return }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
