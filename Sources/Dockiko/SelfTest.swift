@@ -565,6 +565,8 @@ enum SelfTest {
             let drawn = MyDockBackground.drawn(glass, calm: false)
             check("\(kind) glass keeps its effect, also see-through and without blur", drawn.opacity == 1 && drawn.blur && !MyDockBackground.drawn(glass, calm: true).blur)
         }
+        check("only a refusal by macOS sends you to System Settings", Trash.meaning(-1743) == .refused && Trash.meaning(-1712) == .failed && Trash.meaning(nil) == .failed)
+        check("before the Trash is emptied Dockiko says how much goes away", Trash.confirmText(1).contains("1 ") && Trash.confirmText(12).contains("12"))
         let panel = DockPanel(), key = NSApp?.keyWindow, main = NSApp?.mainWindow
         panel.wakeGlass()
         check("My Dock keeps its glass awake and takes nothing from the window in use", panel.isMainWindow && !panel.isKeyWindow && !panel.canBecomeKey

@@ -1706,6 +1706,7 @@ struct TileMenu: View {
             }
         } else if let entry = tile.entry, entry.isTrash {
             Button(L("Open")) { Trash.open() }
+            Button(L("Empty Trash…")) { Trash.askToEmpty() }
             if !dock.isLocked { Button(L("Remove from My Dock")) { dock.remove(entry.id) } }
         } else if let place = tile.entry?.place, let entry = tile.entry {
             Button(L("Open in Finder")) { NSWorkspace.shared.open(URL(fileURLWithPath: place)) }
