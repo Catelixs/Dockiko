@@ -50,9 +50,9 @@ Jij vinkt aan welke apps blijven, en Dockiko zet ze op volgorde. Finder en de Pr
 
 <br>
 
-<img src="docs/images/readme/window-nl.svg" width="100%" alt="Wat doet het? Kijk maar: het venster van Dockiko, met vakjes die elke beweging laten zien en bovenin de Dock die het voordoet">
+<img src="docs/images/readme/window-nl.svg" width="100%" alt="Wat doet het? Kijk maar: het venster van Dockiko: links de pagina's, vakjes die elke beweging laten zien, en bovenin de Dock die het voordoet">
 
-Klik op een deel van de Dock bovenin om het te veranderen. Toch niet? Met **⌘Z** draai je het terug.
+Houd je muis op een instelling en er staat wat hij doet. Klik op een deel van de Dock bovenin om het te veranderen. Toch niet? Met **⌘Z** draai je het terug.
 
 <details>
 <summary><b>Alles wat het kan</b></summary>
@@ -64,6 +64,7 @@ Klik op een deel van de Dock bovenin om het te veranderen. Toch niet? Met **⌘Z
 - **Mappen** met apps erin, en mappen van je Mac, zoals Downloads, met de nieuwste bestanden bovenaan.
 - **Streepjes, lege ruimtes en labels** tussen je apps.
 - **Sleep een bestand** op een app om het te openen, of op de Prullenmand om het weg te gooien.
+- **Een Prullenmand die zich vult**: je ziet hoe vol hij is, en met de muis erop ook het aantal. Met de rechtermuisknop maak je hem leeg; Dockiko vraagt het altijd eerst.
 - **Recente bestanden** van een app in het menu met de rechtermuisknop.
 - **Profielen**, bijvoorbeeld Werk en Vrije tijd. Ze kunnen vanzelf wisselen, op tijd of door de app die je gebruikt.
 - **Bewaar je Dock of je look in een bestand**, voor jezelf of om te delen.
@@ -103,6 +104,7 @@ Apple vertrouwt alleen apps van ontwikkelaars met een betaald ontwikkelaarsaccou
 
 - **Dockiko verandert niet de kleuren van de Dock van je Mac.** macOS heeft daar geen veilige manier voor; het kan alleen als je een beveiliging van je Mac uitzet. Dat doet Dockiko nooit en vraagt het ook nooit. Daarom krijg je een Dock van Dockiko zelf.
 - **Twee Docks?** Zet **De Dock van macOS verbergen** aan, dan blijft alleen de jouwe over. Stop je Dockiko, dan komt de andere terug. Met ⌥⌘D haal je een verborgen Dock ook altijd tevoorschijn.
+- **Vraagt macOS iets over Finder?** Dat gebeurt één keer, als je de Prullenmand voor het eerst leegt vanuit Mijn Dock, want alleen Finder kan dat. Dockiko gebruikt het nergens anders voor.
 - **Liever ⌘ Spatie voor de zoekbalk?** Dockiko legt uit hoe je die bij Spotlight uitzet. Dat verandert het nooit zelf.
 </details>
 

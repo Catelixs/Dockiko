@@ -50,9 +50,9 @@ You tick the apps that stay, and Dockiko puts them in order. Finder and the Tras
 
 <br>
 
-<img src="docs/images/readme/window-en.svg" width="100%" alt="What does it do? Just look: the window of Dockiko, with tiles that show each movement and the Dock at the top that plays it">
+<img src="docs/images/readme/window-en.svg" width="100%" alt="What does it do? Just look: the window of Dockiko: pages at the left, tiles that show each movement, and the Dock at the top that plays it">
 
-Click a part of the Dock at the top to change it. Changed your mind? **⌘Z** takes it back.
+Hold the mouse on any setting and it says what it does. Click a part of the Dock at the top to change it. Changed your mind? **⌘Z** takes it back.
 
 <details>
 <summary><b>Everything it can do</b></summary>
@@ -64,6 +64,7 @@ Click a part of the Dock at the top to change it. Changed your mind? **⌘Z** ta
 - **Folders** with apps in them, and folders of your Mac, such as Downloads, with the newest files first.
 - **Lines, spaces and labels** between your apps.
 - **Drop a file** on an app to open it, or on the Trash to throw it away.
+- **A Trash that fills up**: it shows how full it is, and the mouse on it tells you the number. Right-click it to empty it; Dockiko always asks first.
 - **Recent files** of an app in its right-click menu.
 - **Profiles**, for example Work and Free time. They can switch by themselves, by the time or by the app you use.
 - **Save your Dock or your look in a file**, to keep or to share.
@@ -103,6 +104,7 @@ Apple only trusts apps from developers with a paid developer account who send ev
 
 - **Dockiko does not change the colours of the Dock of your Mac.** macOS has no safe way to do that; it only works by turning off a protection of your Mac. Dockiko never does that and never asks you to. That is why it gives you a Dock of its own.
 - **Two Docks?** Turn on **Hide the Dock of macOS** and only yours is left. If you quit Dockiko, the other one comes back. ⌥⌘D always shows a hidden Dock too.
+- **macOS asks about Finder?** That happens once, the first time you empty the Trash from My Dock, because only Finder can do that. Dockiko uses it for nothing else.
 - **Want ⌘ Space for the search bar?** Dockiko explains how to turn it off for Spotlight. It never changes that by itself.
 </details>
 
