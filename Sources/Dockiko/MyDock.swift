@@ -238,6 +238,8 @@ struct MyDockSettings: Codable, Equatable {
     var glassTint: UInt32?
     /// The name of each app under its icon.
     var showsNames = false
+    /// The Trash fills up with what is in it.
+    var showsTrashLevel = true
     /// How it moves.
     var movement = Movement()
     /// A My Dock on every screen, instead of one.
@@ -296,6 +298,7 @@ struct MyDockSettings: Codable, Equatable {
         glass = c.value(.glass, d.glass)
         glassTint = c.value(.glassTint, nil as UInt32?).map { $0 & 0xFFFFFF }
         showsNames = c.value(.showsNames, d.showsNames)
+        showsTrashLevel = c.value(.showsTrashLevel, d.showsTrashLevel)
         everyScreen = c.value(.everyScreen, d.everyScreen)
         movement = c.value(.movement, d.movement)
         if theme == .match && match == nil { theme = d.theme }
@@ -1560,6 +1563,8 @@ struct SpaceView: View {
 
 struct TileView: View {
     @ObservedObject var dock: MyDock
+    /// The number of things in the Trash is part of its name.
+    @ObservedObject private var trash = TrashState.shared
     let tile: DockTile
     let size: Double
     let scale: Double
@@ -1614,7 +1619,7 @@ struct TileView: View {
         }
             .overlay(alignment: edge == .bottom ? .top : edge == .left ? .trailing : .leading) {
                 if hovered && names == nil {
-                    Text(tile.name).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
+                    Text(fullName).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
                         .padding(.horizontal, 9).padding(.vertical, 4)
                         .background(Capsule().fill(.black.opacity(0.72)))
                         .foregroundColor(.white)
@@ -1642,8 +1647,13 @@ struct TileView: View {
             }
             .contextMenu { TileMenu(dock: dock, tile: tile) }
             .accessibilityElement()
-            .accessibilityLabel(tile.name)
+            .accessibilityLabel(fullName)
             .accessibilityAddTraits(.isButton)
+    }
+
+    /// With the number of things in it, for the Trash.
+    private var fullName: String {
+        tile.entry?.isTrash == true && AppSettings.shared.values.myDock.showsTrashLevel ? trash.title : tile.name
     }
 
     /// The files of a drop, all at once, on the main thread.

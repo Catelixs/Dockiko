@@ -38,30 +38,6 @@ enum Trash {
     }
 }
 
-/// Empty or full, for the icon. macOS may not let Dockiko look inside the Trash: then it shows as empty.
-final class TrashState: ObservableObject {
-    static let shared = TrashState()
-    @Published private(set) var isFull = false
-
-    func refresh() {
-        DispatchQueue.global(qos: .utility).async {
-            let items = Trash.url.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
-            let full = items.contains { $0 != ".DS_Store" && $0 != ".localized" }
-            DispatchQueue.main.async { if full != self.isFull { self.isFull = full } }
-        }
-    }
-}
-
-struct TrashIcon: View {
-    @ObservedObject private var state = TrashState.shared
-
-    var body: some View {
-        Image(nsImage: NSImage(named: state.isFull ? NSImage.trashFullName : NSImage.trashEmptyName) ?? NSImage())
-            .resizable().interpolation(.high)
-            .onAppear { state.refresh() }
-    }
-}
-
 /// The kind of app, to put apps that belong together next to each other.
 enum AppKind: Int, CaseIterable, Comparable {
     case internet, contact, work, creative, fun, tools, other

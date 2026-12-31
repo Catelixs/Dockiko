@@ -565,6 +565,18 @@ enum SelfTest {
             let drawn = MyDockBackground.drawn(glass, calm: false)
             check("\(kind) glass keeps its effect, also see-through and without blur", drawn.opacity == 1 && drawn.blur && !MyDockBackground.drawn(glass, calm: true).blur)
         }
+        check("the Trash has five levels, from empty to heaped", [0, 1, 9, 10, 49, 50, 199, 200, 90_000].map { TrashLevel(count: $0).rawValue } == [0, 1, 1, 2, 2, 3, 3, 4, 4])
+        check("every level has a picture of its own", !DockGlass.isPossible || Set(TrashLevel.allCases.map { TrashPicture.image($0).tiffRepresentation }).count == 5)
+        let bin = FileManager.default.temporaryDirectory.appendingPathComponent("dockiko-bin-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        var counts = [TrashState.count(in: bin.path)]
+        for n in 1...12 { try? Data().write(to: bin.appendingPathComponent("\(n)")) }
+        try? Data().write(to: bin.appendingPathComponent(".DS_Store"))
+        try? FileManager.default.createDirectory(at: bin.appendingPathComponent("folder"), withIntermediateDirectories: true)
+        counts.append(TrashState.count(in: bin.path))
+        try? FileManager.default.removeItem(at: bin)
+        counts.append(TrashState.count(in: bin.path))
+        check("the number in the Trash is right, without looking inside \(counts)", counts == [0, 13, 0])
         check("only a refusal by macOS sends you to System Settings", Trash.meaning(-1743) == .refused && Trash.meaning(-1712) == .failed && Trash.meaning(nil) == .failed)
         check("before the Trash is emptied Dockiko says how much goes away", Trash.confirmText(1).contains("1 ") && Trash.confirmText(12).contains("12"))
         let panel = DockPanel(), key = NSApp?.keyWindow, main = NSApp?.mainWindow

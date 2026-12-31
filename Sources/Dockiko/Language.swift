@@ -415,6 +415,8 @@ enum Translations {
         "Bottom": "Onder",
         "Bounce when an app opens": "Stuiteren als een app opent",
         "Calculation": "Rekenen",
+        "How full the Trash is": "Hoe vol de Prullenmand is",
+        "The Trash fills up with paper, and its name tells how many things are in it.": "De Prullenmand vult zich met papier, en bij de naam staat hoeveel dingen erin zitten.",
         "Empty Trash…": "Leeg prullenmand…",
         "Empty Trash": "Leeg prullenmand",
         "Empty the Trash?": "Prullenmand leegmaken?",

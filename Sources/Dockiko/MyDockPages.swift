@@ -157,6 +157,7 @@ struct IconsPage: View {
             SliderRow(title: L("Size of the icons"), symbol: "arrow.up.left.and.arrow.down.right", help: L("How big the icons in My Dock are."), value: settings.binding(\.myDock.iconSize), range: MyDockSettings.sizes, unit: "pt", normal: MyDockSettings().iconSize)
             SliderRow(title: L("Room between the icons"), symbol: "arrow.left.and.right", help: L("How far apart the icons are."), value: settings.binding(\.myDock.spacing), range: MyDockSettings.spacings, unit: "%", factor: 100, normal: DockLook.mac.spacing)
             SwitchRow(L("Names under the icons"), symbol: "textformat", help: L("Shows the name of each app under its icon, not only under the mouse."), settings.binding(\.myDock.showsNames))
+            SwitchRow(L("How full the Trash is"), symbol: "trash", help: L("The Trash fills up with paper, and its name tells how many things are in it."), settings.binding(\.myDock.showsTrashLevel))
         }
         Card(title: L("Under open apps")) {
             TileGrid(width: 84) {
@@ -176,6 +177,7 @@ struct IconsPage: View {
             settings.change { prefs in
                 let d = MyDockSettings()
                 (prefs.myDock.iconSize, prefs.myDock.showsNames) = (d.iconSize, d.showsNames)
+                prefs.myDock.showsTrashLevel = d.showsTrashLevel
                 (prefs.myDock.spacing, prefs.myDock.dots) = (DockLook.mac.spacing, DockLook.mac.dots)
             }
         }

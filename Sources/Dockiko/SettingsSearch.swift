@@ -42,6 +42,7 @@ struct SettingsPlace: Identifiable, Equatable {
          SettingsPlace(id: "iconsize", tab: .myDock, section: .icons, title: L("Size of the icons"), words: ["size", "big", "small", "grootte", "groot", "klein"]),
          SettingsPlace(id: "spacing", tab: .myDock, section: .icons, title: L("Room between the icons"), words: ["spacing", "space", "gap", "ruimte", "afstand"]),
          SettingsPlace(id: "names", tab: .myDock, section: .icons, title: L("Names under the icons"), words: ["names", "label", "namen", "naam"]),
+         SettingsPlace(id: "trash", tab: .myDock, section: .icons, title: L("How full the Trash is"), words: ["bin", "trash", "full", "level", "bak", "prullenbak", "vol", "leeg"]),
          SettingsPlace(id: "marks", tab: .myDock, section: .icons, title: L("Under open apps"), words: ["dot", "mark", "heart", "sparkle", "rainbow", "glow", "gif", "picture", "stip", "puntje", "bolletje", "hartje", "sterretje", "regenboog", "licht", "lijn", "plaatje", "open apps"]),
          SettingsPlace(id: "mouse", tab: .myDock, section: .movement, title: L("Under the mouse"), words: ["mouse", "hover", "magnify", "wave", "tilt", "rise", "muis", "groter", "golf", "kantelen", "vergroting", "effect"]),
          SettingsPlace(id: "open", tab: .myDock, section: .movement, title: L("When an app opens"), words: ["bounce", "jump", "wiggle", "pop", "stuiteren", "springen", "wiebelen", "effect"]),
