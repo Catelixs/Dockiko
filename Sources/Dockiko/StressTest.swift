@@ -334,6 +334,11 @@ enum StressTest {
             if n % 2 == 0 { MyDock.shared.addTrash(); MyDock.shared.addTrash() }
             else if let trash = settings.values.myDock.entries.first(where: \.isTrash) { MyDock.shared.remove(trash.id) }
         }
+        repeatStep("the Trash filled and emptied", 50) { n in
+            if n % 5 == 0 { TrashPicture.newMix() }
+            _ = TrashPicture.image(TrashLevel.allCases[n % 5])
+            if n % 10 == 0 { IconWatch.shared.changed() }
+        }
         repeatStep("spaces and labels", 30) { n in MyDock.shared.addSpace(SpaceKind.allCases[n % 3], name: String(repeating: "Lang ", count: 20)) }
         repeatStep("tidy up and put back 60 times", 60) { n in
             if n % 2 == 0 {

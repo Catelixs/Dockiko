@@ -516,6 +516,41 @@ enum SelfTest {
         check("a picture that is one line does no harm", mark.take(gif("line.gif", frames: 1, width: 3000, height: 60)))
     }
 
+    /// Emptying the Trash with a made-up Finder: it never goes further than what the user agreed to.
+    private static func emptyTheTrash() {
+        func play(_ counts: [Trash.Answer], agrees: [Bool], end: Trash.Answer? = nil) -> (asked: [Int], emptied: Int, told: [Trash.Answer]) {
+            var left = counts, yes = agrees, asked: [Int] = [], emptied = 0, told: [Trash.Answer] = []
+            Trash.emptying(count: { left.count > 1 ? left.removeFirst() : left[0] }, confirm: { asked.append($0); return yes.isEmpty ? false : yes.removeFirst() },
+                           empty: { emptied += 1; return end }, tell: { told.append($0) })
+            return (asked, emptied, told)
+        }
+        check("emptying: Cancel leaves everything", play([.items(3)], agrees: [false]) == ([3], 0, []))
+        check("emptying: after a yes it goes once", play([.items(3)], agrees: [true]) == ([3], 1, []))
+        check("emptying: what comes in while the question is open is asked about again", play([.items(3), .items(5)], agrees: [true, true]) == ([3, 5], 1, [])
+              && play([.items(3), .items(5)], agrees: [true, false]) == ([3, 5], 0, []) && play([.items(3), .items(2)], agrees: [true]) == ([3], 1, []))
+        check("emptying: an empty Trash, a refusal or no number never empties", play([.items(0)], agrees: [true]) == ([], 0, [.items(0)])
+              && play([.refused], agrees: [true]) == ([], 0, [.refused]) && play([.failed], agrees: [true]) == ([], 0, [.failed])
+              && play([.items(-1)], agrees: [true]) == ([], 0, [.items(-1)]) && play([.items(3), .refused], agrees: [true]) == ([3], 0, [.refused])
+              && play([.items(3), .items(0)], agrees: [true]) == ([3], 0, [.items(0)]))
+        check("emptying: when Finder fails, that is told", play([.items(3)], agrees: [true], end: .failed) == ([3], 1, [.failed]))
+        // As in askToEmpty: a question from the side, and the main queue goes on while it is open.
+        var moved = false, answer = 0
+        DispatchQueue.global().async {
+            answer = Trash.onMain {
+                DispatchQueue.main.async { moved = true }
+                let end = Date().addingTimeInterval(2)
+                while !moved, Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+                return 7
+            }
+        }
+        let end = Date().addingTimeInterval(4)
+        while answer == 0, Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+        check("My Dock goes on while Dockiko asks something about the Trash", moved && answer == 7)
+        let before = TrashPicture.mix, one = TrashPicture.image(.half)
+        TrashPicture.forget()
+        check("another look of the icons of macOS draws the bin again, with the same rubbish", TrashPicture.mix == before && (!DockGlass.isPossible || TrashPicture.image(.half) !== one))
+    }
+
     /// The calm style can be read on every theme, light and dark, and every setting and button says what it does.
     private static func calmStyle() {
         func over(_ top: NSColor, _ below: NSColor) -> NSColor {
@@ -588,8 +623,9 @@ enum SelfTest {
         try? FileManager.default.removeItem(at: bin)
         counts.append(TrashState.count(in: bin.path))
         check("the number in the Trash is right, without looking inside \(counts)", counts == [0, 13, 0])
-        check("only a refusal by macOS sends you to System Settings", Trash.meaning(-1743) == .refused && Trash.meaning(-1712) == .failed && Trash.meaning(nil) == .failed)
+        check("only a refusal by macOS sends you to System Settings", Trash.meaning(-1743) == .refused && Trash.meaning(-1712) == .busy && Trash.meaning(-128) == .stopped && Trash.meaning(-600) == .failed && Trash.meaning(nil) == .failed)
         check("before the Trash is emptied Dockiko says how much goes away", Trash.confirmText(1).contains("1 ") && Trash.confirmText(12).contains("12"))
+        emptyTheTrash()
         let panel = DockPanel(), key = NSApp?.keyWindow, main = NSApp?.mainWindow
         panel.wakeGlass()
         check("My Dock keeps its glass awake and takes nothing from the window in use", panel.isMainWindow && !panel.isKeyWindow && !panel.canBecomeKey

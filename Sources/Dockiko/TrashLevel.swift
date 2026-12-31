@@ -73,16 +73,19 @@ final class TrashState: ObservableObject {
 struct TrashIcon: View {
     @ObservedObject private var state = TrashState.shared
     @ObservedObject private var settings = AppSettings.shared
+    /// macOS may draw the bin in another way after a change of the look of its icons.
+    @ObservedObject private var watch = IconWatch.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let level = state.level, shows = settings.values.myDock.showsTrashLevel
         ZStack {
             Image(nsImage: shows ? TrashPicture.image(level) : TrashPicture.plain(full: level != .empty))
                 .resizable().interpolation(.high)
-                .id("\(level) \(shows)")
+                .id("\(level) \(shows) \(watch.turn)")
                 .transition(.opacity)
         }
-        .animation(.easeInOut(duration: 0.4), value: level)
+        .animation(settings.values.calm || reduceMotion ? nil : .easeInOut(duration: 0.4), value: level)
         .onAppear { state.refresh() }
     }
 }
@@ -99,6 +102,9 @@ enum TrashPicture {
         mix = seed
         made = [:]
     }
+
+    /// Draws the same mix again, with the bin as macOS shows it now.
+    static func forget() { made = [:] }
 
     static func plain(full: Bool) -> NSImage { NSImage(named: full ? NSImage.trashFullName : NSImage.trashEmptyName) ?? NSImage() }
 
