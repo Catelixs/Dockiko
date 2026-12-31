@@ -1,8 +1,8 @@
 #!/bin/zsh
 # Builds build.noindex/Dockiko.app with swift build (no Xcode required), signed ad hoc.
 set -euo pipefail
-VERSION="0.1.0"
-BUILD="1"
+VERSION="0.2.0"
+BUILD="2"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
