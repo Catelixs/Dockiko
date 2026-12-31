@@ -45,7 +45,7 @@ struct SettingsPlace: Identifiable, Equatable {
          SettingsPlace(id: "hidereal", tab: .myDock, section: .place, title: L("Hide the Dock of macOS"), words: ["hide", "real dock", "replace", "verbergen", "echte dock", "vervangen", "two docks", "twee docks", "double", "dubbel", "instead"]),
          SettingsPlace(id: "running", tab: .myDock, section: .apps, title: L("Also show open apps"), words: ["open apps", "running", "actieve"]),
          SettingsPlace(id: "lock", tab: .myDock, section: .place, title: L("Lock My Dock"), words: ["lock", "vergrendel", "vast"]),
-         SettingsPlace(id: "key", tab: .myDock, section: .place, title: L("Show and hide My Dock with"), words: ["shortcut", "hotkey", "key", "sneltoets", "toets"]),
+         SettingsPlace(id: "key", tab: .myDock, section: .place, title: L("Shortcut to show or hide My Dock"), words: ["shortcut", "hotkey", "key", "sneltoets", "toets"]),
          SettingsPlace(id: "profiles", tab: .myDock, section: nil, title: L("Profiles"), words: ["profile", "work", "games", "switch", "automatic", "time", "profiel", "werk", "wisselen", "vanzelf", "automatisch", "tijd"]),
          SettingsPlace(id: "choices", tab: .realDock, section: .size, title: L("Ready-made choices"), words: ["preset", "quick", "small", "big", "default", "snel", "klein", "groot", "standaard", "keuzes"]),
          SettingsPlace(id: "old", tab: .realDock, section: nil, title: L("Back to my old Dock"), words: ["restore", "undo", "old", "terug", "oude", "herstel", "reset", "uninstall", "stop", "stoppen"]),

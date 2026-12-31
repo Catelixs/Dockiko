@@ -282,7 +282,7 @@ struct PlacePage: View {
             SameEdgeHint(settings: settings)
             SwitchRow(L("Lock My Dock"), help: L("Nothing is added, removed or moved by accident on My Dock itself: dropping apps and Remove are off there. Here you can still change everything."),
                       settings.binding(\.dockLocked))
-            PickerRow(title: L("Show and hide My Dock with"), selection: settings.binding(\.myDockKey)) {
+            PickerRow(title: L("Shortcut to show or hide My Dock"), selection: settings.binding(\.myDockKey)) {
                 ForEach(MyDockKey.allCases) { Text($0.title).tag($0) }
             }
             if settings.values.myDockKey != .off && HotKey.myDock.isTaken {

@@ -183,7 +183,9 @@ enum StressTest {
             let before = dock.tiles.map(\.id), own = settings.values.myDock.entries.count, open = Set(OpenApps.list.compactMap(\.path))
             if CommandLine.arguments.contains("--stay") {
                 guard edge == .bottom else { continue }
-                drag(1, to: middle(4), out: dock.size * 0.3, ends: false)
+                // `--stay 3`: over the icon at place 3, for a group.
+                let place = CommandLine.arguments.firstIndex(of: "--stay").flatMap { CommandLine.arguments.indices.contains($0 + 1) ? Int(CommandLine.arguments[$0 + 1]) : nil } ?? 4
+                drag(1, to: middle(place), out: dock.size * 0.3, ends: false)
                 print("halfway"); return
             }
             drag(1, to: middle(4)) { say("\(edge.rawValue): the others make room while you drag", dock.carried?.order.firstIndex { $0.id == before[1] } == 4 && dock.tiles.map(\.id) == before) }
@@ -219,6 +221,24 @@ enum StressTest {
                 settings.undo(); wait(0.3)
             } else { print("      no open app behind the line") }
             // Away, up again with the mouse at the edge, and then the mouse goes far away with an icon.
+            // An app of your own on a group, and undone. The open app behind the line too.
+            settings.change { $0.myDock.add(.folder("Test", ["/System/Applications/Chess.app"])) }
+            wait(0.4)
+            if let group = dock.tiles.lastIndex(where: { $0.entry?.isFolder == true && $0.name == "Test" }), let app = dock.tiles.firstIndex(where: { $0.entry?.path != nil }) {
+                let path = dock.tiles[app].path!, count = settings.values.myDock.entries.count
+                func apps() -> [String] { settings.values.myDock.entries.first { $0.name == "Test" }?.apps ?? [] }
+                drag(app, to: middle(group)) { say("\(edge.rawValue): the group waits for the app", dock.carried?.group == dock.tiles[group].id) }
+                say("\(edge.rawValue): the app is in the group, and out of the bar", apps().contains(path) && settings.values.myDock.entries.count == count - 1 && dock.lastRemoved?.entry.path == path)
+                settings.undo(); wait(0.3)
+                say("\(edge.rawValue): undo takes it out again", !apps().contains(path) && dock.tiles.map(\.id).contains(before[app]))
+                if let run = dock.tiles.firstIndex(where: { $0.entry == nil }) {
+                    let path = dock.tiles[run].path!
+                    drag(run, to: middle(group))
+                    say("\(edge.rawValue): an open app can go in too", apps().contains(path) && settings.values.myDock.entries.count == count)
+                    settings.undo(); wait(0.3)
+                }
+                settings.undo(); wait(0.3)
+            } else { say("\(edge.rawValue): no group to try", false) }
             settings.change { $0.myDock.autoHides = true }
             wait(1.5)
             say("\(edge.rawValue): it hides by itself", dock.tucked)

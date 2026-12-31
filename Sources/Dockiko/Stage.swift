@@ -69,7 +69,7 @@ struct ProfilesButton: View {
         let active = settings.values.profiles.first { $0.id == settings.values.activeProfile }
         Button { state.showsProfiles.toggle() } label: {
             HStack(spacing: 4) {
-                Text(active.map { L("Profile %@", $0.name) } ?? L("Profiles")).lineLimit(1).frame(maxWidth: 150).fixedSize()
+                Text(active.map { L("Profile: %@", $0.name) } ?? L("Profiles")).lineLimit(1).frame(maxWidth: 150).fixedSize()
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
         }

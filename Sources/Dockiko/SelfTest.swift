@@ -219,6 +219,27 @@ enum SelfTest {
         check("an open app only stays in My Dock when it is put between your own apps", kept == 0)
         let ruler = DockRuler(size: 48)
         check("without apps of your own, or an icon that is gone, nothing moves", ruler.moved(open, open[1].id, to: 0) == open && ruler.moved(all, "gone", to: 0) == all)
+        // Over the middle of a group: into it, and the group waits there. Past the middle: it steps aside as every icon does.
+        var groupWrong = 0
+        for names in [false, true] { for vertical in [false, true] { for size in [20.0, 48, 96] {
+            let ruler = DockRuler(size: size, spacing: 0.18, names: names, dots: .dot, vertical: vertical)
+            var mixed = own
+            let group = DockEntry.folder("G", ["/x.app"])
+            mixed.insert(DockTile(id: group.id.uuidString, entry: group, name: "G"), at: 2)
+            let with = mixed + open, spots = ruler.spots(with).tiles, spot = spots[2], long = spot.upperBound - spot.lowerBound
+            for from in with.indices where from != 2 {
+                let id = with[from].id, over = ruler.carried(with, id, to: spot.lowerBound + long / 2)
+                if with[from].path == nil { if over.group != nil { groupWrong += 1 }; continue }
+                if over.group != with[2].id { groupWrong += 1 }
+                // While the app is over it, the group is at its own place on the screen (behind the line there is a little less room).
+                let now = ruler.spots(over.order), at = over.order.firstIndex { $0.id == with[2].id }!
+                if with[from].entry != nil, abs(now.tiles[at].lowerBound - spot.lowerBound) > 0.01 { groupWrong += 1 }
+                let far = from < 2 ? spot.upperBound - 1 : spot.lowerBound + 1, past = ruler.carried(with, id, to: far)
+                let order = past.order.map(\.id)
+                if past.group != nil || (order.firstIndex(of: id)! > order.firstIndex(of: with[2].id)!) != (from < 2) { groupWrong += 1 }
+            }
+        } } }
+        check("an app dragged on a group goes into it, and past it beside it (\(groupWrong) wrong)", groupWrong == 0)
         // An app that is away for now has no tile, and keeps its place in the list.
         let seen = own.filter { $0.path != "/b.app" }
         for from in seen.indices { for to in seen.indices {

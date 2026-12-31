@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Moving icons on My Dock itself: drag one to another place, as on the Dock of macOS. The others make room while you
-// drag; let go far away and it goes back. An open app behind the thin line stays in My Dock when you put it between
+// drag; let go far away and it goes back. Let go of an app over the middle of a group and it goes into that group. An open app behind the thin line stays in My Dock when you put it between
 // your own apps. Everything is measured on the Dock at rest (see DockRuler).
 
 /// The tile that is with the mouse now.
@@ -10,6 +10,8 @@ struct Carried: Equatable {
     var screen: String
     /// The tiles as they would be when you let go here.
     var order: [DockTile]
+    /// The group it goes into when you let go here.
+    var group: String?
     /// Let go: the icon is on its way to its place.
     var lands = false
 }
@@ -37,18 +39,38 @@ extension DockRuler {
     /// The tiles with one of them dragged so far that its middle is at `middle`. Your own apps stay before the thin
     /// line; an open app behind it only moves when it is dragged over that line, and then it is one of your own.
     func moved(_ tiles: [DockTile], _ id: String, to middle: Double) -> [DockTile] {
-        guard let from = tiles.firstIndex(where: { $0.id == id }) else { return tiles }
-        var tile = tiles[from]
-        var own = tiles.filter { $0.entry != nil && $0.id != id }, open = tiles.filter { $0.entry == nil && $0.id != id }
+        guard let tile = tiles.first(where: { $0.id == id }) else { return tiles }
+        let own = tiles.filter { $0.entry != nil && $0.id != id }
         guard !own.isEmpty else { return tiles }
         let long = length(of: tile), spots = spots(own).tiles, end = spots[spots.count - 1].upperBound + gap
         if tile.entry == nil, middle >= end + long / 4 { return tiles }
         let starts = spots.map(\.lowerBound) + [end]
         guard let place = starts.indices.min(by: { abs(starts[$0] + long / 2 - middle) < abs(starts[$1] + long / 2 - middle) }) else { return tiles }
+        return Self.order(tiles, tile, at: place)
+    }
+
+    /// The tiles with one of them at a place among your own.
+    private static func order(_ tiles: [DockTile], _ tile: DockTile, at place: Int) -> [DockTile] {
+        var own = tiles.filter { $0.entry != nil && $0.id != tile.id }, open = tiles.filter { $0.entry == nil && $0.id != tile.id }, tile = tile
         tile.lineBefore = false
         own.insert(tile, at: place)
         for index in open.indices { open[index].lineBefore = index == 0 }
         return own + open
+    }
+
+    /// As `moved`, but an app over the middle of a group goes into that group. The group stays where it is until the
+    /// app is past its middle: otherwise it would step aside before you are there.
+    func carried(_ tiles: [DockTile], _ id: String, to middle: Double) -> (order: [DockTile], group: String?) {
+        guard let from = tiles.firstIndex(where: { $0.id == id }), tiles[from].path != nil else { return (moved(tiles, id, to: middle), nil) }
+        for (index, spot) in spots(tiles).tiles.enumerated() where index != from && tiles[index].entry?.isFolder == true {
+            guard middle >= spot.lowerBound - gap / 2, middle <= spot.upperBound + gap / 2,
+                  let own = tiles.filter({ $0.entry != nil && $0.id != id }).firstIndex(where: { $0.id == tiles[index].id }) else { continue }
+            let rim = (spot.upperBound - spot.lowerBound) * 0.2, left = from < index
+            if left ? middle >= spot.upperBound - rim : middle <= spot.lowerBound + rim { break }
+            let inside = middle > spot.lowerBound + rim && middle < spot.upperBound - rim
+            return (Self.order(tiles, tiles[from], at: left ? own : own + 1), inside ? tiles[index].id : nil)
+        }
+        return (moved(tiles, id, to: middle), nil)
     }
 
     /// The middle of the icon of a tile, along the bar: with a name below it at the left or right that is not the middle of the tile.
@@ -104,7 +126,7 @@ extension MyDock {
                            y: min(max(carry.icon.y + now.y - start.y, edge), max(edge, room.height - edge)))
         let (_, across) = spot(at: NSPoint(x: now.x, y: room.height - now.y), in: room)
         let moved = options.edge == .bottom ? now.x - start.x : now.y - start.y
-        new.order = across > ruler.thickness + size * 1.5 ? tiles : ruler.moved(tiles, new.id, to: carry.middle + moved)
+        (new.order, new.group) = across > ruler.thickness + size * 1.5 ? (tiles, nil) : ruler.carried(tiles, new.id, to: carry.middle + moved)
         if new != carried { carried = new }
     }
 
@@ -112,6 +134,12 @@ extension MyDock {
     func endDrag() {
         carry.start = nil
         guard var done = carried, !done.lands else { return }
+        if !isLocked, let group = done.group, let tile = tiles.first(where: { $0.id == done.id }), putInto(group, tile) {
+            // The icon of the group shows it now.
+            carried = nil
+            play(.pop, on: group)
+            return
+        }
         if !isLocked, done.order.map(\.id) != tiles.map(\.id), let tile = tiles.first(where: { $0.id == done.id }) {
             let entry = tile.entry ?? tile.path.map(DockEntry.app)
             if let entry, tile.entry != nil || options.entries.count < MyDockSettings.maxEntries {
@@ -133,6 +161,7 @@ extension MyDock {
     private func land(_ done: Carried) {
         var done = done
         done.order = tiles
+        done.group = nil
         done.lands = true
         carried = done
         let calm = isCalm || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, turn = carry.turn
@@ -152,6 +181,7 @@ extension MyDock {
         guard var now = carried else { return }
         guard tiles.contains(where: { $0.id == now.id }) else { carried = nil; return }
         now.order = tiles
+        now.group = nil
         if now != carried { carried = now }
     }
 
@@ -171,6 +201,8 @@ struct CarriedIcon: View {
     let dock: MyDock
     let tile: DockTile
     let lands: Bool
+    /// Over a group: small, as it will be in there.
+    let goesIn: Bool
     let dark: Bool
     let calm: Bool
     @ObservedObject var carry: DockCarry
@@ -178,9 +210,10 @@ struct CarriedIcon: View {
     var body: some View {
         TileView(dock: dock, tile: tile, size: dock.size, scale: 1, edge: .bottom, dark: dark).icon(dock.size)
             .frame(width: dock.size, height: dock.size)
-            .scaleEffect(lands ? 1 : 1.1)
+            .scaleEffect(lands ? 1 : goesIn ? 0.6 : 1.1)
             .shadow(color: .black.opacity(lands ? 0 : 0.35), radius: 6, y: 3)
             .animation(calm ? nil : .easeOut(duration: 0.16), value: lands)
+            .animation(calm ? nil : .easeOut(duration: 0.16), value: goesIn)
             .position(carry.at)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

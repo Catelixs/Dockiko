@@ -1317,6 +1317,20 @@ final class MyDock: ObservableObject {
         }
     }
 
+    /// An app dragged on a group: into the group, and out of the bar. "Put back" in the menu brings it back in the bar.
+    func putInto(_ group: String, _ tile: DockTile) -> Bool {
+        let entries = options.entries
+        guard let path = tile.path, let folder = entries.first(where: { $0.isFolder && $0.id.uuidString == group }),
+              folder.apps.contains(path) || folder.apps.count < 200 else { return false }
+        settings.change { prefs in
+            if let index = prefs.myDock.entries.firstIndex(where: { $0.id == folder.id }), !prefs.myDock.entries[index].apps.contains(path) { prefs.myDock.entries[index].apps.append(path) }
+            prefs.myDock.entries.removeAll { $0.id == tile.entry?.id }
+        }
+        if let entry = tile.entry, let index = entries.firstIndex(where: { $0.id == entry.id }) { lastRemoved = Removed(entry: entry, index: index) }
+        rebuild()
+        return true
+    }
+
     /// Another profile: what was removed belongs to the one before, so it is not offered here.
     func forgetRemovedOnSwitch() {
         let active = settings.values.activeProfile
@@ -1441,6 +1455,9 @@ struct DockBar: View {
                              names: o.showsNames ? column : nil, screen: screen, hover: pose.motion, accent: Color(hex: o.accent))
                         // Its place stays open, the icon itself is with the mouse.
                         .opacity(dock.carried?.id == tile.id ? 0 : 1)
+                        // The group under the dragged app: let go and it goes in there.
+                        .scaleEffect(dock.carried?.group == tile.id ? 1.18 : 1, anchor: o.edge == .bottom ? .bottom : o.edge == .left ? .leading : .trailing)
+                        .animation(still ? nil : .spring(response: 0.22, dampingFraction: 0.7), value: dock.carried?.group)
                 }
             }
         }
@@ -1478,7 +1495,7 @@ struct DockBar: View {
             .offset(x: o.edge == .left ? -away : o.edge == .right ? away : 0, y: o.edge == .bottom ? away : 0)
             .overlay {
                 if let carried = dock.carried, carried.screen == screen, let tile = tiles.first(where: { $0.id == carried.id }), tile.entry?.space == nil {
-                    CarriedIcon(dock: dock, tile: tile, lands: carried.lands, dark: dark, calm: still, carry: dock.carry)
+                    CarriedIcon(dock: dock, tile: tile, lands: carried.lands, goesIn: carried.group != nil, dark: dark, calm: still, carry: dock.carry)
                 }
             }
     }

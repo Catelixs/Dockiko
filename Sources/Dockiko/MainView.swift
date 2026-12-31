@@ -811,8 +811,13 @@ struct MyDockApps: View {
         PutBackHints()
         HStack {
             Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }.disabled(isFull)
-            Menu(L("Add more")) {
-                Button(L("New folder")) { settings.change { $0.myDock.add(.folder(L("Folder"))) } }
+            Menu(L("Add something else")) {
+                Button(L("New folder")) {
+                    // Open at once, in sight: an empty folder is only useful with apps in it.
+                    let folder = DockEntry.folder(L("Folder"))
+                    settings.change { $0.myDock.add(folder) }
+                    openFolder = folder.id
+                }
                 Menu(L("Add a folder of the Mac")) {
                     ForEach(Places.suggestions.filter(Places.isFolder), id: \.self) { folder in
                         Button(FileManager.default.displayName(atPath: folder)) { MyDock.shared.add([URL(fileURLWithPath: folder)]) }
@@ -841,11 +846,17 @@ struct MyDockApps: View {
                 .help(L("A Dock file holds your apps, folders and look, to keep or to share. It holds nothing else of your Mac."))
         }
         OpenNowRow(entries: my.entries)
-        List {
-            ForEach(my.entries) { entry in entryRow(entry) }
-                .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
+        ScrollViewReader { page in
+            List {
+                ForEach(my.entries) { entry in entryRow(entry) }
+                    .onMove { from, to in settings.change { $0.myDock.entries.move(fromOffsets: from, toOffset: to) } }
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: false))
+            // After the row is there and as high as it gets.
+            .onChange(of: openFolder) { id in
+                if let id { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { page.scrollTo(id, anchor: .center) } }
+            }
         }
-        .listStyle(.inset(alternatesRowBackgrounds: false))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         SwitchRow(L("Also show open apps"), help: L("Apps that are open but not in My Dock come after a thin line."), settings.binding(\.myDock.showsRunning))
         Text(L("Drag to change the order, here or on My Dock itself, also of Finder and the Trash. You can drop apps there too.")).font(.caption).foregroundColor(.secondary)
