@@ -558,6 +558,19 @@ enum SelfTest {
         }
         check("no setting is without a word about what it does \(silent)", silent.isEmpty)
         check("every page and part says what is in it", AppTab.allCases.allSatisfy { tab in !tab.text.isEmpty && tab.sections.allSatisfy { !$0.text.isEmpty } })
+        var glass = MyDockSettings()
+        (glass.theme, glass.opacity, glass.blur) = (.glass, 0.25, false)
+        for kind in [DockGlass.real, .clear] where DockGlass.isPossible {
+            glass.glass = kind
+            let drawn = MyDockBackground.drawn(glass, calm: false)
+            check("\(kind) glass keeps its effect, also see-through and without blur", drawn.opacity == 1 && drawn.blur && !MyDockBackground.drawn(glass, calm: true).blur)
+        }
+        let panel = DockPanel(), key = NSApp?.keyWindow, main = NSApp?.mainWindow
+        panel.wakeGlass()
+        check("My Dock keeps its glass awake and takes nothing from the window in use", panel.isMainWindow && !panel.isKeyWindow && !panel.canBecomeKey
+              && NSApp?.keyWindow === key && NSApp?.mainWindow === main)
+        glass.glass = .blur
+        check("the soft blur and the other themes still fade", MyDockBackground.drawn(glass, calm: false) == (0.25, false) && { glass.theme = .sun; glass.glass = .clear; return MyDockBackground.drawn(glass, calm: false).opacity == 0.25 }())
         let state = ViewState(), hidden = SettingsPlace.all.filter { $0.more != nil }
         hidden.forEach { state.show($0) }
         check("what is behind More opens when you search for it", state.openMore == [.bar, .movement, .windows, .settings] && hidden.count == 9)

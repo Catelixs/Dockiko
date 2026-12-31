@@ -37,3 +37,8 @@ struct RealGlass: NSViewRepresentable {
         if view.cornerRadius != corner { view.cornerRadius = corner }
     }
 }
+
+extension MyDockSettings {
+    /// My Dock is made of the glass of macOS now.
+    var hasRealGlass: Bool { theme == .glass && glass.shown != .blur }
+}

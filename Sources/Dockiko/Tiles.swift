@@ -277,17 +277,23 @@ struct EdgePicture: View {
 struct GlassPicture: View, Equatable {
     let glass: DockGlass
 
+    private var stripes: some View {
+        HStack(spacing: 5) {
+            ForEach([0xFF8236, 0x4DA3FF, 0x5EC98A, 0xE05C9A, 0xFFC83D, 0x7F6BE8], id: \.self) { Capsule().fill(Color(hex: UInt32($0))).frame(width: 8) }
+        }
+        .rotationEffect(.degrees(24)).scaleEffect(1.5)
+    }
+
     var body: some View {
         var my = MyDockSettings()
         (my.theme, my.glass, my.border, my.shadow) = (.glass, glass, 0, 0.4)
+        let bar = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return ZStack {
-            HStack(spacing: 5) {
-                ForEach([0xFF8236, 0x4DA3FF, 0x5EC98A, 0xE05C9A, 0xFFC83D, 0x7F6BE8], id: \.self) { Capsule().fill(Color(hex: UInt32($0))).frame(width: 8) }
-            }
-            .rotationEffect(.degrees(24)).scaleEffect(1.5)
-            // The blur of a real bar looks through the whole window, so in the window it needs another one.
-            if glass == .blur { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.ultraThinMaterial).frame(width: 66, height: 30) }
-            else { Color.clear.frame(width: 66, height: 30).background(MyDockBackground(my: my, corner: 10)) }
+            stripes
+            // The blur of a real bar looks through the whole window, so in the window the lines themselves are blurred.
+            if glass == .blur {
+                stripes.blur(radius: 7).overlay(Color(nsColor: .windowBackgroundColor).opacity(0.45)).mask(bar.frame(width: 66, height: 30))
+            } else { Color.clear.frame(width: 66, height: 30).background(MyDockBackground(my: my, corner: 10)) }
         }
         .accessibilityHidden(true)
     }

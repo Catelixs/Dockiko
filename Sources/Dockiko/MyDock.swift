@@ -610,6 +610,11 @@ final class DockPanel: NSPanel {
     }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// macOS draws its clear glass only in a window that is in use; anywhere else it turns dull and blurred. My Dock is
+    /// never in use, so it says it is a main window. The app you work in keeps the keyboard and its own main window.
+    override var isMainWindow: Bool { true }
+    func wakeGlass() { becomeMain() }
 }
 
 final class MyDock: ObservableObject {
@@ -1151,6 +1156,7 @@ final class MyDock: ObservableObject {
                 panel.ignoresMouseEvents = tucked
                 panels[key] = panel
                 panel.orderFrontRegardless()
+                panel.wakeGlass()
             }
         }
     }

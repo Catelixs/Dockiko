@@ -78,6 +78,9 @@ struct BarPage: View {
             }
         }
         if my.theme == .glass && DockGlass.isPossible {
+            if settings.values.calm && my.hasRealGlass {
+                Hint(text: L("Calm mode is on, so the glass shows without its effect."), button: L("Turn calm mode off")) { settings.change { $0.calm = false } }
+            }
             Card(title: L("Kind of glass")) {
                 TileGrid(width: 130) {
                     ForEach(DockGlass.allCases) { glass in
@@ -101,11 +104,14 @@ struct BarPage: View {
         }
         Card {
             SliderRow(title: L("Round corners"), symbol: "app", help: L("How round the corners of the bar are."), value: settings.binding(\.myDock.roundness), range: MyDockSettings.roundnesses, unit: "%", factor: 100, normal: DockLook.mac.roundness)
-            SliderRow(title: L("See-through"), symbol: "circle.lefthalf.filled", help: L("How much of your wallpaper you see through the bar."),
-                      value: Binding(get: { 1 - my.opacity }, set: { new in settings.change(\Preferences.myDock.opacity) { $0.myDock.opacity = 1 - new } }),
-                      range: (1 - MyDockSettings.opacities.upperBound)...(1 - MyDockSettings.opacities.lowerBound), unit: "%", factor: 100, normal: 1 - DockLook.mac.opacity)
+            // The glass of macOS is see-through by itself.
+            if !my.hasRealGlass {
+                SliderRow(title: L("See-through"), symbol: "circle.lefthalf.filled", help: L("How much of your wallpaper you see through the bar."),
+                          value: Binding(get: { 1 - my.opacity }, set: { new in settings.change(\Preferences.myDock.opacity) { $0.myDock.opacity = 1 - new } }),
+                          range: (1 - MyDockSettings.opacities.upperBound)...(1 - MyDockSettings.opacities.lowerBound), unit: "%", factor: 100, normal: 1 - DockLook.mac.opacity)
+            }
         }
-        MoreCards(id: .bar, text: L("Shadow, edge and blur")) {
+        MoreCards(id: .bar, text: my.hasRealGlass ? L("Shadow and edge") : L("Shadow, edge and blur")) {
             Card {
                 SliderRow(title: L("Shadow"), symbol: "square.on.square", help: L("How dark the shadow around the bar is. 0 is no shadow."), value: settings.binding(\.myDock.shadow), range: MyDockSettings.shadows, unit: "%", factor: 100, normal: DockLook.mac.shadow)
                 SliderRow(title: L("Edge"), symbol: "square.dashed", help: L("How thick the line around the bar is. 0 is no line."), value: settings.binding(\.myDock.border), range: MyDockSettings.borders, unit: "pt", decimals: 1, normal: DockLook.mac.border)
@@ -115,7 +121,9 @@ struct BarPage: View {
                         ColorPicker(L("Colour of the edge"), selection: colour(\.myDock.borderColour), supportsOpacity: false).labelsHidden()
                     }
                 }
-                SwitchRow(L("Blur what is behind it"), symbol: "aqi.medium", help: L("Makes what is behind a see-through bar soft, so the icons stay clear."), settings.binding(\.myDock.blur))
+                if !my.hasRealGlass {
+                    SwitchRow(L("Blur what is behind it"), symbol: "aqi.medium", help: L("Makes what is behind a see-through bar soft, so the icons stay clear."), settings.binding(\.myDock.blur))
+                }
             }
         }
         ResetButton {

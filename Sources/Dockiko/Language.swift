@@ -16,6 +16,8 @@ enum Translations {
     }
 
     static let dutch: [String: String] = [
+        "Shadow and edge": "Schaduw en rand",
+        "Calm mode is on, so the glass shows without its effect.": "De rustige modus staat aan, dus het glas heeft nu geen effect.",
         "A Dock of your own: its look, its apps and its place.": "Een eigen Dock: hoe hij eruitziet, welke apps erin staan en waar.",
         "A folder, a line, a label or the Trash.": "Een map, een lijn, een label of de Prullenmand.",
         "A whole new look with one click.": "Een heel nieuw uiterlijk met één klik.",

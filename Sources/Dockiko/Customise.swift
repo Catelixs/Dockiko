@@ -148,13 +148,20 @@ struct MyDockBackground: View {
     /// Calm mode: no blur, which costs the most on an older Mac.
     var calm = false
 
+    /// How solid the bar is drawn, and whether what is behind it is blurred. The glass of macOS is see-through by itself:
+    /// fading or not blurring it as well would leave nothing of its effect, so those two choices are not for it.
+    static func drawn(_ my: MyDockSettings, calm: Bool) -> (opacity: Double, blur: Bool) {
+        my.hasRealGlass && !calm ? (1, true) : (my.opacity, my.blur && !calm)
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let drawn = Self.drawn(my, calm: calm)
         let blursItself = my.theme == .glass || my.theme == .wallpaper
         ZStack {
             // Colour themes that are see-through get a blur below, so what shows through stays calm.
             if my.blur && !calm && !blursItself && my.opacity < 0.99 { DockBackground.Blur().clipShape(shape) }
-            DockBackground(theme: my.theme, corner: corner, shadow: 0, blur: my.blur && !calm, border: 0, own: my.own, glass: my.glass, glassTint: my.glassTint).opacity(my.opacity)
+            DockBackground(theme: my.theme, corner: corner, shadow: 0, blur: drawn.blur, border: 0, own: my.own, glass: my.glass, glassTint: my.glassTint).opacity(drawn.opacity)
         }
         .overlay(shape.strokeBorder(my.borderColour.map { Color(hex: $0) } ?? .white.opacity(my.theme == .night ? 0.16 : 0.38), lineWidth: my.border))
         .shadow(color: .black.opacity(min(0.25 * my.shadow, 0.6)), radius: 12 * max(my.shadow, 0.5), y: 4 * my.shadow)
