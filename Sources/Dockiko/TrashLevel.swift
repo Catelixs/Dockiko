@@ -126,7 +126,7 @@ enum TrashPicture {
                   cg.clip()
                   cg.draw(inside, in: all)
                   // The wall itself, over what is in it.
-                  cg.setAlpha(0.3)
+                  cg.setAlpha(0.42)
                   cg.draw(bin, in: all)
                   cg.restoreGState()
                   guard level == .nearly || level == .heaped else { return }
@@ -180,7 +180,7 @@ enum TrashPicture {
         return out.cgImage
     }
 
-    /// What is in it, as seen through dull plastic: a little blurred.
+    /// What is in it, as seen through dull plastic: blurred, but you still see that it is all kinds of things.
     private static func contents(_ level: TrashLevel) -> CGImage? {
         let sharp = bitmap(side) { all in
             guard let cg = NSGraphicsContext.current?.cgContext else { return }
@@ -192,7 +192,7 @@ enum TrashPicture {
         guard let made = sharp?.cgImage, let blur = CIFilter(name: "CIGaussianBlur") else { return nil }
         let image = CIImage(cgImage: made)
         blur.setValue(image, forKey: kCIInputImageKey)
-        blur.setValue(2.5, forKey: kCIInputRadiusKey)
+        blur.setValue(8, forKey: kCIInputRadiusKey)
         return blur.outputImage.flatMap { CIContext().createCGImage($0, from: image.extent) }
     }
 
