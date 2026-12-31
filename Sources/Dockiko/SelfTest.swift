@@ -175,6 +175,13 @@ enum SelfTest {
 
     /// Icons dragged on My Dock itself.
     private static func carrying() {
+        var end = MyDockSettings()
+        end.entries = [.app("/a.app"), .trash]
+        end.add(.app("/b.app"))
+        let last = end.entries.last?.isTrash == true && end.entries[1].path == "/b.app"
+        end.entries = [.trash, .app("/a.app")]
+        end.add(.app("/b.app"))
+        check("something new comes before a Trash at the end, else at the end", last && end.entries.last?.path == "/b.app")
         let entries = [DockEntry.app("/a.app"), .app("/b.app"), .spacer(.space), .app("/c.app"), .spacer(.label, "Work"), .trash]
         let own = entries.map { DockTile(id: $0.id.uuidString, entry: $0, path: $0.path, name: $0.name) }
         let open = (0..<3).map { DockTile(id: "run:\($0)", path: "/r\($0).app", name: "R\($0)", isRunning: true, lineBefore: $0 == 0) }
@@ -403,6 +410,10 @@ enum SelfTest {
         try? FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
         Apps.forgetChangedIcons()
         check("the search bar shows the icon of an updated app", Apps.icon(path) !== kept)
+        Apps.forgetIcons()
+        let small = Apps.icon(path, small: true)
+        check("a list gets a small icon, My Dock the big one, and then both share that", small.representations.map(\.pixelsWide).max() == 128 && Apps.icon(path, small: true) === small
+              && Apps.icon(path).representations.map(\.pixelsWide).max() == 288 && Apps.icon(path, small: true) === Apps.icon(path))
         wait(0.6)
         let before = watch.turn
         DistributedNotificationCenter.default().postNotificationName(IconWatch.ikooniko, object: nil, userInfo: nil, deliverImmediately: true)
@@ -1002,6 +1013,11 @@ enum SelfTest {
         let wrong = homes.filter { word, home in SettingsPlace.find(word).first { $0.tab == .myDock }?.id != home }
         if !wrong.isEmpty { print("       wrong: \(wrong)") }
         check("searching brings you to the setting itself", wrong.isEmpty)
+        let typed = ["drag": "edit", "slepen": "edit", "change icon": "edit", "groups": "edit", "transparency": "opacity", "themes": "theme", "colors": "theme", "kleuren": "theme", "animations": "movement",
+                     "hide dock": "hide", "icon size": "iconsize", "dock size": "iconsize", "restart": "login", "rounded": "round", "schaduwen": "shadow", "wallpapers": "match", "thema's": "theme"]
+        let missed = typed.filter { word, home in SettingsPlace.find(word).first?.id != home }
+        check("other forms and more words find it too \(missed.map { "\($0.key): \(SettingsPlace.find($0.key).first?.id ?? "nothing")" })", missed.isEmpty)
+        check("other words are not the same word", !SettingsPlace.isSameWord("backup", "background") && !SettingsPlace.isSameWord("hide", "hiding") && SettingsPlace.find("hide pizza").isEmpty)
         check("a whole page typed in does no harm", SettingsPlace.find(String(repeating: "a", count: 100_000)).isEmpty)
     }
 

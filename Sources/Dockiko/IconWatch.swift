@@ -86,9 +86,11 @@ private extension UserDefaults {
 /// The icon of an app, drawn again when it changes.
 struct AppIcon: View {
     let path: String
+    /// In a list, at most 64 points big: quicker to draw the first time.
+    var small = false
     @ObservedObject private var watch = IconWatch.shared
 
     var body: some View {
-        Image(nsImage: Apps.icon(path)).resizable().interpolation(.high).id(watch.turn)
+        Image(nsImage: Apps.icon(path, small: small)).resizable().interpolation(.high).id(watch.turn)
     }
 }

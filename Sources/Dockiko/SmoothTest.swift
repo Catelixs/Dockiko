@@ -53,6 +53,14 @@ enum SmoothTest {
             ("scrolling, page My Dock", .myDock, 120, 0.016, scroll),
             ("mouse over My Dock, its page open", .myDock, 40, 0.1, { n in let t = MyDock.shared.tiles; if !t.isEmpty { MyDock.shared.hovered = t[n % t.count].id } }),
             ("mouse over My Dock, page Search", .search, 40, 0.1, { n in let t = MyDock.shared.tiles; if !t.isEmpty { MyDock.shared.hovered = t[n % t.count].id } }),
+            ("dragging an icon on My Dock", .search, 160, 0.016, { n in
+                let dock = MyDock.shared
+                guard n < 159, let room = dock.room(of: dock.hoverScreen ?? "") else { return dock.endDrag() }
+                let ruler = DockRuler(dock.options, size: dock.size), (spots, length) = ruler.spots(dock.tiles), start = room.width / 2 - length / 2 + (spots.first?.lowerBound ?? 0) + 10
+                let from = CGPoint(x: start, y: room.height - 4 - ruler.iconAcross)
+                dock.drag(from: from, to: CGPoint(x: start + length * abs(sin(Double(n) / 25)), y: from.y - 10), screen: dock.hoverScreen ?? "")
+                if n == 80, dock.carried == nil { print("dragging: NOTHING was picked up") }
+            }),
             ("size slider, page Real Dock", .realDock, 120, 0.016, { n in RealDock.shared.draft.size = 40 + Double(n % 40) }),
             ("to Real Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .realDock : .settings }),
             ("to My Dock and back to Settings", .settings, 12, 0.2, { n in state.tab = n % 2 == 0 ? .myDock : .settings }),

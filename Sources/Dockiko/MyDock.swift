@@ -189,6 +189,9 @@ enum HoverEffect: String, Codable, CaseIterable, Identifiable {
 struct MyDockSettings: Codable, Equatable {
     /// More tiles than this fit on no screen; loading keeps only this many, so adding stops here too.
     static let maxEntries = 200
+
+    /// Something new comes at the end, but before the Trash when that is last: nobody looks for an app behind the Trash.
+    mutating func add(_ entry: DockEntry) { entries.insert(entry, at: entries.last?.isTrash == true ? entries.count - 1 : entries.count) }
     var isOn = false
     var edge = DockEdge.bottom
     var theme = DockTheme.sun
@@ -320,6 +323,8 @@ struct MyDockSettings: Codable, Equatable {
 /// Names and icons of apps, kept so the bar does not ask the disk again and again.
 enum Apps {
     private static var icons: [String: NSImage] = [:]
+    /// Icons drawn only small so far, for a list. My Dock needs the big picture too, which takes most of the time.
+    private static var smallIcons: [String: NSImage] = [:]
     /// What an app looked like on the disk when its icon was drawn.
     private static var marks: [String: [Int]] = [:]
 
@@ -328,12 +333,13 @@ enum Apps {
         return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
-    static func icon(_ path: String) -> NSImage {
-        if let icon = icons[path] { return icon }
+    /// `small`: shown at most 64 points big.
+    static func icon(_ path: String, small: Bool = false) -> NSImage {
+        if let icon = icons[path] ?? (small ? smallIcons[path] : nil) { return icon }
         // Some apps, such as Safari, are a link to the real place: without following it the icon gets an arrow.
-        let icon = drawn(NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path))
-        if icons.count > 200 { forgetIcons() }
-        icons[path] = icon
+        let icon = drawn(NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path), sizes: small ? [64, 128] : [64, 128, 288])
+        if icons.count + smallIcons.count > 200 { forgetIcons() }
+        if small { smallIcons[path] = icon } else { (icons[path], smallIcons[path]) = (icon, nil) }
         marks[path] = mark(path)
         return icon
     }
@@ -349,9 +355,9 @@ enum Apps {
 
     /// The icon as pictures in three sizes. The icon macOS gives asks another process again for every size it is
     /// shown in: an icon that grows under the mouse, or a size slider, then waits for that at every step.
-    static func drawn(_ icon: NSImage) -> NSImage {
+    static func drawn(_ icon: NSImage, sizes: [Int] = [64, 128, 288]) -> NSImage {
         let side = 144.0, image = NSImage(size: NSSize(width: side, height: side))
-        for pixels in [64, 128, 288] {
+        for pixels in sizes {
             // Display P3: the bright colours of icons stay as bright as macOS shows them.
             guard let space = CGColorSpace(name: CGColorSpace.displayP3),
                   let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -372,12 +378,13 @@ enum Apps {
     /// Another icon was set somewhere (see `IconWatch`): look again the next time.
     static func forgetIcons() {
         icons.removeAll()
+        smallIcons.removeAll()
         marks.removeAll()
     }
 
     /// Only the icons of apps that are not the same as when they were drawn: the others need no new drawing.
     static func forgetChangedIcons() {
-        for (path, mark) in marks where Self.mark(path) != mark { (icons[path], marks[path]) = (nil, nil) }
+        for (path, mark) in marks where Self.mark(path) != mark { (icons[path], smallIcons[path], marks[path]) = (nil, nil, nil) }
     }
 
     static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
@@ -1272,7 +1279,7 @@ final class MyDock: ObservableObject {
     func keep(_ path: String) {
         settings.change { prefs in
             guard !prefs.myDock.entries.contains(where: { $0.path == path }), prefs.myDock.entries.count < MyDockSettings.maxEntries else { return }
-            prefs.myDock.entries.append(.app(path))
+            prefs.myDock.add(.app(path))
         }
     }
 
@@ -1289,7 +1296,7 @@ final class MyDock: ObservableObject {
     func addSpace(_ kind: SpaceKind, name: String = "") {
         settings.change { prefs in
             guard prefs.myDock.entries.count < MyDockSettings.maxEntries else { return }
-            prefs.myDock.entries.append(.spacer(kind, String(name.prefix(30))))
+            prefs.myDock.add(.spacer(kind, String(name.prefix(30))))
         }
     }
 
@@ -1363,10 +1370,10 @@ final class MyDock: ObservableObject {
         guard !apps.isEmpty || !folders.isEmpty else { return }
         settings.change { prefs in
             for path in apps where !prefs.myDock.entries.contains(where: { $0.path == path }) && prefs.myDock.entries.count < MyDockSettings.maxEntries {
-                prefs.myDock.entries.append(.app(path))
+                prefs.myDock.add(.app(path))
             }
             for folder in folders where !prefs.myDock.entries.contains(where: { $0.place == folder }) && prefs.myDock.entries.count < MyDockSettings.maxEntries {
-                prefs.myDock.entries.append(.place(folder))
+                prefs.myDock.add(.place(folder))
             }
         }
     }

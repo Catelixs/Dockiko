@@ -812,7 +812,7 @@ struct MyDockApps: View {
         HStack {
             Button(L("Add apps…")) { if let urls = Self.chooseApps() { MyDock.shared.add(urls) } }.disabled(isFull)
             Menu(L("Add more")) {
-                Button(L("New folder")) { settings.change { $0.myDock.entries.append(.folder(L("Folder"))) } }
+                Button(L("New folder")) { settings.change { $0.myDock.add(.folder(L("Folder"))) } }
                 Menu(L("Add a folder of the Mac")) {
                     ForEach(Places.suggestions.filter(Places.isFolder), id: \.self) { folder in
                         Button(FileManager.default.displayName(atPath: folder)) { MyDock.shared.add([URL(fileURLWithPath: folder)]) }

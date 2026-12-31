@@ -38,7 +38,7 @@ struct SettingsPlace: Identifiable, Equatable {
          SettingsPlace(id: "movement", tab: .myDock, section: .movement, title: L("How it moves"), words: ["movement", "animation", "ease", "elastic", "spring", "easing", "beweging", "animatie", "elastisch", "veer", "bouncing"]),
          SettingsPlace(id: "duration", tab: .myDock, section: .movement, title: L("How long"), words: ["duration", "speed", "duur", "snelheid", "tijd"], near: L("How it moves")),
          SettingsPlace(id: "strength", tab: .myDock, section: .movement, title: L("How strong"), words: ["strength", "sterkte", "kracht"], near: L("How it moves")),
-         SettingsPlace(id: "edit", tab: .myDock, section: .apps, title: L("Edit My Dock"), words: ["apps", "folder", "delete", "remove", "trash", "verwijderen", "weghalen", "prullenmand", "add", "order", "import", "file", "label", "space", "group", "icon", "map", "toevoegen", "volgorde", "bestand", "groep", "icoon", "ruimte", "tidy", "sort", "clean", "trash", "finder", "favourite", "downloads", "opruimen", "ordenen", "sorteren", "prullenmand", "favoriete", "mappen"]),
+         SettingsPlace(id: "edit", tab: .myDock, section: .apps, title: L("Edit My Dock"), words: ["apps", "drag", "move", "slepen", "verplaatsen", "volgorde", "change icon", "ander icoon", "groep", "folder", "delete", "remove", "trash", "verwijderen", "weghalen", "prullenmand", "add", "order", "import", "file", "label", "space", "group", "icon", "map", "toevoegen", "volgorde", "bestand", "groep", "icoon", "ruimte", "tidy", "sort", "clean", "trash", "finder", "favourite", "downloads", "opruimen", "ordenen", "sorteren", "prullenmand", "favoriete", "mappen"]),
          SettingsPlace(id: "place", tab: .myDock, section: .place, title: L("Place on the screen"), words: ["place", "position", "left", "right", "bottom", "plek", "links", "rechts", "onder", "side", "kant"]),
          SettingsPlace(id: "screens", tab: .myDock, section: .place, title: L("On every screen"), words: ["screen", "monitor", "display", "scherm", "schermen", "elk scherm"], near: L("Place on the screen")),
          SettingsPlace(id: "hide", tab: .myDock, section: .place, title: L("Hide My Dock automatically"), words: ["hide", "autohide", "verbergen", "vanzelf"]),
@@ -68,7 +68,7 @@ struct SettingsPlace: Identifiable, Equatable {
          SettingsPlace(id: "spotlight", tab: .search, section: nil, title: L("And Spotlight itself?"), words: ["spotlight"]),
          SettingsPlace(id: "commandspace", tab: .search, section: nil, title: L("Use ⌘ Space for Dockiko"), words: ["command", "cmd", "⌘", "spotlight"]),
          SettingsPlace(id: "language", tab: .settings, section: nil, title: L("Language"), words: ["language", "taal", "english", "nederlands", "dutch"]),
-         SettingsPlace(id: "login", tab: .settings, section: nil, title: L("Open at login"), words: ["login", "start", "inloggen", "opstarten"]),
+         SettingsPlace(id: "login", tab: .settings, section: nil, title: L("Open at login"), words: ["login", "restart", "herstart", "start", "inloggen", "opstarten"]),
          SettingsPlace(id: "menubar", tab: .settings, section: nil, title: L("Icon in the menu bar"), words: ["menu bar", "menubalk"]),
          SettingsPlace(id: "calm", tab: .settings, section: nil, title: L("Calm mode"), words: ["calm", "older", "battery", "animation", "rustig", "oude mac", "batterij", "animatie"]),
          SettingsPlace(id: "style", tab: .settings, section: nil, title: L("App style"), words: ["window", "dark", "light", "theme", "venster", "donker", "licht", "thema"]),
@@ -79,6 +79,12 @@ struct SettingsPlace: Identifiable, Equatable {
     }
 
     /// The places that fit the words typed, best first: a title that starts with it, then a title with it, then other words.
+    /// Two forms of one word: theme and themes, transparent and transparency, kleur and kleuren.
+    static func isSameWord(_ one: String, _ other: String) -> Bool {
+        let same = zip(one, other).prefix { $0 == $1 }.count
+        return same >= 4 && same >= min(one.count, other.count) - 1 && max(one.count, other.count) - same <= 3
+    }
+
     static func find(_ text: String, in places: [SettingsPlace] = all) -> [SettingsPlace] {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().prefix(60)
         guard !query.isEmpty else { return [] }
@@ -92,7 +98,23 @@ struct SettingsPlace: Identifiable, Equatable {
             if query.count >= 3, place.words.contains(where: { $0.contains(query) }) { return 3 }
             return nil
         }
-        return places.compactMap { place in score(place).map { (place, $0) } }
+        // Nothing for the whole text: every word by itself ("hide dock", "icon size"), also in another form ("themes").
+        let small: Set<String> = ["dock", "the", "my", "of", "a", "to", "de", "het", "mijn", "van", "een", "macos"]
+        let words = query.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
+        let terms = words.filter { !small.contains($0) }
+        func loose(_ place: SettingsPlace) -> Int? {
+            guard !terms.isEmpty else { return nil }
+            let known = place.title.lowercased().split(separator: " ").map(String.init) + place.words
+            var total = 4
+            for term in terms {
+                if known.contains(term) { continue }
+                if known.contains(where: { $0.hasPrefix(term) }) { total += 1 } else if known.contains(where: { isSameWord(term, $0) }) { total += 2 } else { return nil }
+            }
+            return total
+        }
+        var found = places.compactMap { place in score(place).map { (place, $0) } }
+        if found.isEmpty { found = places.compactMap { place in loose(place).map { (place, $0) } } }
+        return found
             .sorted { $0.1 < $1.1 }
             .prefix(8).map(\.0)
     }
