@@ -10,14 +10,16 @@ struct Stage<Picture: View, Leading: View, Side: View>: View {
     @ViewBuilder var picture: Picture
     @ViewBuilder var leading: Leading
     @ViewBuilder var side: Side
+    @Environment(\.uiStyle) private var style
 
     var body: some View {
         picture.frame(maxWidth: .infinity).frame(height: height)
-            .padding(.horizontal, 24).padding(.vertical, 8)
-            .overlay(alignment: .topLeading) { leading.padding(.leading, 24).padding(.top, 10) }
-            .overlay(alignment: .topTrailing) { side.padding(.trailing, 24).padding(.top, 10) }
-            .background(Color.primary.opacity(0.04))
-            .overlay(alignment: .bottom) { Divider().opacity(0.5) }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .overlay(alignment: .topLeading) { leading.padding(.leading, 12).padding(.top, 12) }
+            .overlay(alignment: .topTrailing) { side.padding(.trailing, 14).padding(.top, 12) }
+            .background(style.area(tinted: true, corner: 18))
+            .padding(.horizontal, 24)
+            .frame(maxWidth: 980)
     }
 }
 
@@ -37,24 +39,25 @@ struct MyDockStage: View {
     #endif
 
     var body: some View {
-        Stage(height: 128) {
+        Stage(height: 144) {
             VStack(spacing: 2) {
-                StageDock(settings: settings, state: state, part: $part).padding(.top, 18)
+                StageDock(settings: settings, state: state, part: $part).padding(.top, 36)
                 StageLine(part: part, isOff: !settings.values.myDock.isOn)
             }
         } leading: {
             HStack(spacing: 6) {
                 Button { state.undo() } label: { Label(L("Undo"), systemImage: "arrow.uturn.backward") }
-                    .disabled(!settings.canUndo).help(L("Undo the last change (⌘Z)"))
+                    .disabled(!settings.canUndo).explained(L("Undo the last change (⌘Z)"))
                 if settings.canRedo {
                     Button { state.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                        .help(L("Redo (⇧⌘Z)")).accessibilityLabel(L("Redo"))
+                        .explained(L("Redo (⇧⌘Z)")).accessibilityLabel(L("Redo"))
                 }
             }
         } side: {
             HStack(spacing: 14) {
                 ProfilesButton(settings: settings, state: state)
                 Toggle(L("Show My Dock"), isOn: settings.showsMyDock).toggleStyle(.switch)
+                    .explained(L("Puts My Dock on your screen, or takes it away. Your apps and look stay."))
             }
         }
     }
@@ -73,6 +76,7 @@ struct ProfilesButton: View {
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
         }
+        .explained(L("Keep more than one Dock, for example Work and Free time, and switch between them."))
         .popover(isPresented: $state.showsProfiles, arrowEdge: .bottom) {
             ScrollView { ProfilesCard(settings: settings).padding(12) }
                 .frame(width: 520).frame(maxHeight: 460).fixedSize(horizontal: false, vertical: true)
@@ -101,7 +105,7 @@ private struct StageLine: View {
         let text = trying.offer?.text ?? part?.text
         Text(text ?? (isOff ? L("My Dock is off: you only change this example") : L("Click a part to change it, or drag an icon to another place")))
             .font(.caption.weight(text == nil ? .regular : .medium)).lineLimit(1).minimumScaleFactor(0.8)
-            .foregroundColor(text == nil ? .secondary : .primary)
+            .foregroundColor(text == nil ? .quiet : .primary)
             .frame(height: 16)
     }
 }
@@ -325,7 +329,7 @@ struct DockRow: View {
                                     .foregroundColor(dark ? .white : .black.opacity(0.8)).frame(width: side * (1 + my.spacing) - 1)
                             }
                         }
-                        .help(entry.title)
+                        .explained(entry.title)
                 }
             }
             if entries.isEmpty {
@@ -361,7 +365,7 @@ struct DockRow: View {
         }
         .frame(width: entry.space == .line ? 4 * scale : entry.space == .label ? nil : side / 2, height: side)
         .padding(.bottom, my.showsNames ? my.dots.nameGap(size: side) + max(6, side * 0.2) + 3 : 0)
-        .help(entry.title)
+        .explained(entry.title)
     }
 }
 
@@ -375,7 +379,7 @@ struct TidiedDock: View {
             ForEach([34.0, 28, 22, 17, 13], id: \.self) { row($0) }
             VStack(spacing: 2) {
                 ScrollView(.horizontal, showsIndicators: false) { row(17) }.frame(maxWidth: .infinity)
-                Text(L("Scroll sideways to see the rest.")).font(.caption).foregroundColor(.secondary)
+                Text(L("Scroll sideways to see the rest.")).font(.caption).foregroundColor(.quiet)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 62)

@@ -39,6 +39,18 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+extension AppTab {
+    /// What you find there.
+    var text: String {
+        switch self {
+        case .myDock: return L("A Dock of your own: its look, its apps and its place.")
+        case .realDock: return L("The settings of the Dock every Mac has. You can always go back to your old Dock.")
+        case .search: return L("Find apps and files from anywhere with one shortcut.")
+        case .settings: return L("Language, starting up, updates and how this window looks.")
+        }
+    }
+}
+
 /// The parts of the pages My Dock and Dock of macOS, one at a time. My Dock is sorted by what you see.
 enum AppSection: String, Identifiable {
     case style, bar, icons, movement, apps, place
@@ -60,6 +72,22 @@ enum AppSection: String, Identifiable {
         case .whole: return ""
         }
     }
+
+    /// What you change there.
+    var text: String {
+        switch self {
+        case .style: return L("A whole new look with one click.")
+        case .bar: return L("The bar behind the icons: theme, colours and corners.")
+        case .icons: return L("How big the icons are, their names, and the mark under open apps.")
+        case .movement: return L("What icons do under the mouse and when an app opens.")
+        case .apps: return L("Which apps and folders are in My Dock, and in which order.")
+        case .place: return L("Which side of the screen, hiding, and the shortcut.")
+        case .size: return L("How big the Dock of macOS is, and at which side.")
+        case .hiding: return L("Whether the Dock of macOS goes away by itself, and how fast.")
+        case .windows: return L("Recent apps, small windows and empty spaces.")
+        case .whole: return ""
+        }
+    }
 }
 
 extension AppTab {
@@ -72,6 +100,9 @@ extension AppTab {
     }
 }
 
+/// What you rarely need waits behind "More", one per page.
+enum AppMore: String { case bar, movement, windows, settings }
+
 /// Which page the window shows, and a short message at the top.
 final class ViewState: ObservableObject {
     static let shared = ViewState()
@@ -81,6 +112,8 @@ final class ViewState: ObservableObject {
     @Published var message: String?
     /// A card to scroll to: from "Search the settings" (and screenshots in a debug build).
     @Published var scrollTo: String?
+    /// The pages where "More" is open; it stays open until Dockiko quits.
+    @Published var openMore: Set<AppMore> = []
     /// The pop-up with profiles is open.
     @Published var showsProfiles = false
     /// "Tidy up my Dock" is open.
@@ -104,6 +137,7 @@ final class ViewState: ObservableObject {
     func show(_ place: SettingsPlace) {
         show(place.tab, place.section)
         Found.shared.titles = []
+        if let more = place.more { openMore.insert(more) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             if place.id == "profiles" { self.showsProfiles = true; return }
             self.scrollTo = Found.shared.light(place.title, else: place.near)
@@ -216,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let target = CommandLine.arguments[index + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { ViewState.shared.scrollTo = target }
         }
+        if CommandLine.arguments.contains("--more") { ViewState.shared.openMore = [.bar, .movement, .windows, .settings] }
         if CommandLine.arguments.contains("--draft") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { RealDock.shared.draft.size += 4 } }
         // Pictures for the GitHub page: the mouse "over" one icon, so the effect under the mouse shows.
         if let index = CommandLine.arguments.firstIndex(of: "--hover"), index + 1 < CommandLine.arguments.count, let n = Int(CommandLine.arguments[index + 1]) {
@@ -225,6 +260,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 MyDock.shared.pinsHover = true
                 MyDock.shared.hoverScreen = MyDock.panelKey(screen, index: 0)
                 MyDock.shared.hovered = tiles[n].id
+            }
+        }
+        // `--picture file.png [width height]`: the window draws itself in a file and the test copy stops. Also works with the screen locked.
+        if let index = CommandLine.arguments.firstIndex(of: "--picture"), index + 1 < CommandLine.arguments.count, AppInfo.isTest {
+            let rest = CommandLine.arguments.dropFirst(index + 1).map { $0 }
+            if rest.count > 2, let w = Double(rest[1]), let h = Double(rest[2]) { window?.setContentSize(NSSize(width: w, height: h)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let view = self?.window?.contentView, let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+                if let context = NSGraphicsContext(bitmapImageRep: picture), let back = self?.window?.backgroundColor {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = context
+                    view.effectiveAppearance.performAsCurrentDrawingAppearance { back.setFill(); view.bounds.fill() }
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                view.cacheDisplay(in: view.bounds, to: picture)
+                try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: rest[0]))
+                exit(0)
             }
         }
         if CommandLine.arguments.contains("--smooth-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SmoothTest.run() } }
@@ -260,18 +312,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func openWindow(tab: AppTab?) {
         if let tab { ViewState.shared.tab = tab }
         if window == nil {
-            let new = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 680), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            let new = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                backing: .buffered, defer: false)
             new.title = "Dockiko"
             new.titlebarAppearsTransparent = true
             new.titleVisibility = .hidden
-            new.minSize = NSSize(width: 760, height: 560)
+            new.minSize = NSSize(width: 860, height: 560)
             new.isReleasedWhenClosed = false
             new.delegate = self
             new.appearance = settings.values.uiAppearance.appearance
             new.contentView = PlainHosting(rootView: MainView(settings: settings, state: ViewState.shared))
             new.setFrameAutosaveName("Dockiko")
             if !new.setFrameUsingName("Dockiko") { new.center() }
+            // A window kept from before the pages were at the left can be too small for them.
+            let small = new.frame.size, least = new.minSize
+            if small.width < least.width || small.height < least.height {
+                new.setFrame(NSRect(x: new.frame.minX, y: new.frame.maxY - max(small.height, least.height), width: max(small.width, least.width), height: max(small.height, least.height)), display: false)
+            }
             window = new
         }
         // A test copy is a bare program without an icon: in the real Dock it would show as a nameless "exec" tile,

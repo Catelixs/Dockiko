@@ -20,6 +20,7 @@ enum SelfTest {
         defer { try? FileManager.default.removeItem(at: folder) }
 
         translations()
+        calmStyle()
         calculator()
         settings(folder)
         realDock(folder)
@@ -513,6 +514,53 @@ enum SelfTest {
         check("a text, a broken file, an empty picture, a folder or a huge file is refused, and the mark before stays",
               [text, broken, big, folder, gif("empty.gif", frames: 2, empty: true), folder.appendingPathComponent("gone.gif")].allSatisfy { !mark.take($0) } && mark.frames?.images.count == count)
         check("a picture that is one line does no harm", mark.take(gif("line.gif", frames: 1, width: 3000, height: 60)))
+    }
+
+    /// The calm style can be read on every theme, light and dark, and every setting and button says what it does.
+    private static func calmStyle() {
+        func over(_ top: NSColor, _ below: NSColor) -> NSColor {
+            let t = top.usingColorSpace(.sRGB)!, b = below.usingColorSpace(.sRGB)!, a = t.alphaComponent
+            func mix(_ one: CGFloat, _ two: CGFloat) -> CGFloat { one * a + two * (1 - a) }
+            return NSColor(srgbRed: mix(t.redComponent, b.redComponent), green: mix(t.greenComponent, b.greenComponent), blue: mix(t.blueComponent, b.blueComponent), alpha: 1)
+        }
+        func contrast(_ one: NSColor, _ two: NSColor) -> Double {
+            let l = [one.brightnessForEye, two.brightnessForEye].sorted()
+            return Double((l[1] + 0.05) / (l[0] + 0.05))
+        }
+        var unclear: [String] = []
+        for theme in UITheme.allCases {
+            for dark in [true, false] {
+                let style = UIStyle(theme, dark: dark), app = NSColor(srgbRed: 0xF2 / 255.0, green: 0xB6 / 255.0, blue: 0x32 / 255.0, alpha: dark ? 0.17 : 0.13)
+                for back in style.colours {
+                    let card = over(style.box, back)
+                    // Text on the window itself is never grey.
+                    let loose = contrast(over(NSColor(white: dark ? 1 : 0, alpha: 0.85), back), back)
+                    if loose < 4.5 { unclear.append("window \(theme) \(dark ? "dark" : "light") \(String(format: "%.1f", loose))") }
+                    // On a card, and on the Dock at the top with its breath of yellow.
+                    for (place, ground) in [("card", card)] + (style.isPlain ? [("top", over(app, card))] : []) {
+                        for (name, colour) in [("quiet", FamilyColour.quiet), ("notice", FamilyColour.notice)] {
+                            let c = contrast(FamilyColour.fixed(colour, dark: dark), ground)
+                            if c < 4.5 { unclear.append("\(name) \(place) \(theme) \(dark ? "dark" : "light") \(String(format: "%.1f", c))") }
+                        }
+                    }
+                }
+                let c = contrast(UIStyle.onAccent(theme, dark: dark), UIStyle.accent(theme, dark: dark))
+                if c < 4.5 { unclear.append("button \(theme) \(dark ? "dark" : "light") \(String(format: "%.1f", c))") }
+            }
+        }
+        check("text can be read on every theme \(unclear)", unclear.isEmpty)
+
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var silent: [String] = []
+        for name in ["MainView.swift", "MyDockPages.swift", "Customise.swift", "Tidy.swift", "Stage.swift"] {
+            let text = (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)) ?? ""
+            for line in text.components(separatedBy: "\n") where line.contains("Row(") && line.contains("L(\"") && line.contains("help: \"\"") { silent.append(line) }
+        }
+        check("no setting is without a word about what it does \(silent)", silent.isEmpty)
+        check("every page and part says what is in it", AppTab.allCases.allSatisfy { tab in !tab.text.isEmpty && tab.sections.allSatisfy { !$0.text.isEmpty } })
+        let state = ViewState(), hidden = SettingsPlace.all.filter { $0.more != nil }
+        hidden.forEach { state.show($0) }
+        check("what is behind More opens when you search for it", state.openMore == [.bar, .movement, .windows, .settings] && hidden.count == 9)
     }
 
     /// Every text in the code has a Dutch entry, and no entry is empty.

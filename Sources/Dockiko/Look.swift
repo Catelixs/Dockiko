@@ -51,8 +51,11 @@ struct UIStyle: Equatable {
     var isTranslucent = false
     var tint = NSColor.clear
     var swatch: [NSColor] = []
-    /// The standard theme leaves the window to macOS.
+    /// The standard theme: calm soft areas without lines, with a breath of the colour of Dockiko.
     var isPlain = true
+    /// The areas on the window.
+    var box = NSColor(white: 1, alpha: 0.92)
+    var border = NSColor.clear
 
     private static func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
         NSColor(calibratedRed: r, green: g, blue: b, alpha: a)
@@ -70,33 +73,48 @@ struct UIStyle: Equatable {
         func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor { Self.c(r, g, b, a) }
         self.dark = dark
         isPlain = theme == .standard
+        // The same areas as in Nuviko.
+        box = c(1, 1, 1, dark ? 0.07 : 0.62)
+        border = c(1, 1, 1, dark ? 0.12 : 0.8)
         switch theme {
         case .standard:
-            colours = [dark ? c(0.118, 0.118, 0.125) : c(0.965, 0.965, 0.970)]
+            colours = [dark ? c(0.082, 0.090, 0.129) : c(0.953, 0.961, 0.976)]
+            box = c(1, 1, 1, dark ? 0.07 : 0.92)
+            border = .clear
         case .blur:
             colours = [dark ? c(0.08, 0.10, 0.16) : c(0.92, 0.94, 0.98)]
             swatch = [c(0.54, 0.68, 0.86), c(0.24, 0.36, 0.54), c(0.86, 0.93, 1.0)]
             isTranslucent = true
             tint = dark ? c(0.05, 0.07, 0.13, 0.30) : c(1, 1, 1, 0.34)
+            box = dark ? c(0.04, 0.05, 0.10, 0.42) : c(1, 1, 1, 0.52)
+            border = c(1, 1, 1, dark ? 0.24 : 0.65)
             accent = dark ? c(0.62, 0.80, 1.00) : c(0.16, 0.42, 0.80)
         case .frost:
             colours = dark ? [c(0.05, 0.13, 0.26), c(0.08, 0.20, 0.36), c(0.13, 0.29, 0.47)]
                            : [c(0.68, 0.87, 1.00), c(0.52, 0.78, 0.97), c(0.74, 0.90, 1.00)]
+            box = dark ? c(0.07, 0.17, 0.31, 0.72) : c(1, 1, 1, 0.72)
+            border = c(0.50, 0.76, 0.96, dark ? 0.45 : 0.95)
             effect = .snow
             accent = dark ? c(0.52, 0.83, 1.00) : c(0.05, 0.40, 0.75)
         case .space:
             colours = dark ? [c(0.02, 0.02, 0.08), c(0.05, 0.03, 0.16), c(0.09, 0.04, 0.22)]
                            : [c(0.58, 0.50, 0.86), c(0.72, 0.60, 0.90), c(0.88, 0.72, 0.88)]
+            box = dark ? c(0.09, 0.07, 0.24, 0.50) : c(1, 1, 1, 0.62)
+            border = dark ? c(0.55, 0.45, 0.95, 0.45) : c(1, 1, 1, 0.75)
             effect = .stars
             accent = dark ? c(0.82, 0.47, 0.96) : c(0.45, 0.22, 0.72)
         case .aurora:
             colours = dark ? [c(0.02, 0.07, 0.15), c(0.03, 0.26, 0.28), c(0.20, 0.12, 0.36)]
                            : [c(0.66, 0.90, 0.86), c(0.72, 0.86, 0.94), c(0.84, 0.78, 0.95)]
+            box = dark ? c(0.02, 0.10, 0.18, 0.58) : c(1, 1, 1, 0.62)
+            border = dark ? c(0.36, 0.95, 0.74, 0.36) : c(1, 1, 1, 0.8)
             if dark { effect = .stars }
             accent = dark ? c(0.24, 0.88, 0.64) : c(0.00, 0.46, 0.36)
         case .sunset:
             colours = dark ? [c(0.13, 0.06, 0.20), c(0.34, 0.11, 0.26), c(0.52, 0.22, 0.20)]
                            : [c(0.99, 0.82, 0.70), c(0.98, 0.72, 0.70), c(0.86, 0.70, 0.88)]
+            box = dark ? c(0.13, 0.05, 0.13, 0.58) : c(1, 1, 1, 0.64)
+            border = dark ? c(1, 0.66, 0.50, 0.34) : c(1, 1, 1, 0.8)
             accent = dark ? c(1.00, 0.62, 0.38) : c(0.78, 0.22, 0.34)
         case .midnight:
             colours = [dark ? c(0.03, 0.03, 0.05) : c(0.90, 0.91, 0.94)]
@@ -114,6 +132,33 @@ struct UIStyle: Equatable {
         LinearGradient(colors: (colours ?? self.colours).map { Color(nsColor: $0) }, startPoint: .top, endPoint: .bottom)
     }
 
+    /// What is chosen in the sidebar.
+    var chosen: Color { Color.white.opacity(dark ? 0.14 : 0.9) }
+
+    /// An area: soft in the standard theme, with a thin edge in the others. `tinted`: a breath of the colour of Dockiko.
+    func area(tinted: Bool = false, corner: CGFloat = 16) -> some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        return shape.fill(Color(nsColor: box))
+            .overlay(shape.fill((FamilyColour.app("dockiko") ?? .clear).opacity(tinted && isPlain ? (dark ? 0.17 : 0.13) : 0)))
+            .overlay(shape.strokeBorder(Color(nsColor: border), lineWidth: 1))
+    }
+
+    /// The colour of buttons for light or dark, and the text on it.
+    static func accent(_ theme: UITheme, dark: Bool) -> NSColor {
+        // The standard theme has the warm orange of Dockiko, so buttons and switches fit the app.
+        if theme == .standard {
+            return dark ? NSColor(calibratedRed: 1.00, green: 0.60, blue: 0.30, alpha: 1)
+                        : NSColor(calibratedRed: 0.90, green: 0.38, blue: 0.16, alpha: 1)
+        }
+        var colour = UIStyle(theme, dark: dark).accent ?? .controlAccentColor
+        // Between light and dark neither white nor black letters stand out: a touch darker, and white does.
+        while colour.brightnessForEye > 0.18, colour.brightnessForEye < 0.22, let darker = colour.usingColorSpace(.sRGB)?.blended(withFraction: 0.03, of: .black) { colour = darker }
+        return colour
+    }
+    static func onAccent(_ theme: UITheme, dark: Bool) -> NSColor {
+        accent(theme, dark: dark).brightnessForEye > 0.18 ? NSColor(white: 0.08, alpha: 1) : .white
+    }
+
     /// The colour of buttons and chosen things: your own, else the theme's, else the one of macOS.
     /// Made once per theme: a new colour on every redraw would pile up (SwiftUI keeps each one).
     static func accent(_ prefs: Preferences) -> Color {
@@ -121,12 +166,7 @@ struct UIStyle: Equatable {
         let theme = prefs.uiTheme
         let colour = Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            // The standard theme has the warm orange of Dockiko, so buttons and switches fit the app.
-            if theme == .standard {
-                return dark ? NSColor(calibratedRed: 1.00, green: 0.60, blue: 0.30, alpha: 1)
-                            : NSColor(calibratedRed: 0.90, green: 0.38, blue: 0.16, alpha: 1)
-            }
-            return UIStyle(theme, dark: dark).accent ?? .controlAccentColor
+            return UIStyle.accent(theme, dark: dark)
         })
         accents[theme] = colour
         return colour
@@ -134,6 +174,24 @@ struct UIStyle: Equatable {
 
     // Only used from the main thread, by views.
     nonisolated(unsafe) private static var accents: [UITheme: Color] = [:]
+}
+
+private struct UIStyleKey: EnvironmentKey { static let defaultValue = UIStyle() }
+extension EnvironmentValues {
+    /// The look of the window around this part of it.
+    var uiStyle: UIStyle {
+        get { self[UIStyleKey.self] }
+        set { self[UIStyleKey.self] = newValue }
+    }
+}
+
+extension NSColor {
+    /// How light the eye sees it, 0 to 1.
+    var brightnessForEye: CGFloat {
+        guard let c = usingColorSpace(.sRGB) else { return 0.5 }
+        func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+    }
 }
 
 // MARK: - Behind the window's content
@@ -357,8 +415,7 @@ private struct WindowLook: NSViewRepresentable {
         private func apply() {
             guard let window else { return }
             window.isOpaque = !style.isTranslucent
-            window.backgroundColor = style.isPlain ? .windowBackgroundColor
-                : style.isTranslucent ? style.tint : style.colours[style.colours.count / 2]
+            window.backgroundColor = style.isTranslucent ? style.tint : style.colours[style.colours.count / 2]
             window.setBlur(style.isTranslucent)
         }
     }
@@ -389,7 +446,7 @@ struct UIThemeCard: View {
 
     var body: some View {
         let style = UIStyle(theme, dark: dark), ink = dark ? Color.white : Color.black
-        let accent = Color(nsColor: style.accent ?? .controlAccentColor)
+        let accent = Color(nsColor: UIStyle.accent(theme, dark: dark))
         style.gradient(style.isTranslucent ? style.swatch : nil).overlay(
             Canvas { context, size in
                 if style.effect == .stars || style.effect == .snow {

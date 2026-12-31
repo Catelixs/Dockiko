@@ -14,6 +14,16 @@ struct SettingsPlace: Identifiable, Equatable {
     let words: [String]
     /// A setting that is only there after another choice: this one lights up as long as it is not.
     var near: String?
+    /// Behind "More" on its page: that opens first.
+    var more: AppMore? {
+        switch id {
+        case "shadow", "edge", "edgecolour", "blur": return .bar
+        case "movement", "duration", "strength": return .movement
+        case "spaces": return .windows
+        case "backups": return .settings
+        default: return nil
+        }
+    }
 
     static var all: [SettingsPlace] {
         [SettingsPlace(id: "looks", tab: .myDock, section: .style, title: L("Ready-made looks"), words: ["look", "preset", "save look", "stijl", "looks", "bewaren", "candy", "ocean", "oceaan", "snoepje", "uiterlijk", "style"]),
@@ -128,7 +138,7 @@ struct SettingsSearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+            Image(systemName: "magnifyingglass").foregroundColor(.quiet)
             TextField(L("Search a setting"), text: $text)
                 .textFieldStyle(.plain)
                 .focused($focused)
@@ -136,7 +146,7 @@ struct SettingsSearchField: View {
                 .onSubmit { if let first = SettingsPlace.find(text).first { go(first) } }
                 .onExitCommand { text = ""; focused = false }
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.quiet) }
                     .buttonStyle(.plain).accessibilityLabel(L("Clear"))
             }
         }
@@ -147,7 +157,7 @@ struct SettingsSearchField: View {
             // ⌘F puts the cursor in the field, as in every Mac app.
             Button("") { focused = true }.keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false)
         }
-        .help(L("Search the settings (⌘F)"))
+        .explained(L("Type a word, and go straight to that setting (⌘F)."))
     }
 
     private func go(_ place: SettingsPlace) {
@@ -167,7 +177,7 @@ struct SettingsSearchResults: View {
         if !text.trimmingCharacters(in: .whitespaces).isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 if found.isEmpty {
-                    Text(L("Nothing found. Try another word.")).font(.callout).foregroundColor(.secondary).padding(10)
+                    Text(L("Nothing found. Try another word.")).font(.callout).foregroundColor(.quiet).padding(10)
                 }
                 ForEach(found) { place in
                     Button {
@@ -175,10 +185,10 @@ struct SettingsSearchResults: View {
                         text = ""
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: place.tab.symbol).frame(width: 18).foregroundColor(.secondary)
+                            Image(systemName: place.tab.symbol).frame(width: 18).foregroundColor(.quiet)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(place.title).font(.system(size: 13, weight: .medium))
-                                Text([place.tab.title, place.section?.title].compactMap { $0 }.joined(separator: " › ")).font(.caption).foregroundColor(.secondary)
+                                Text([place.tab.title, place.section?.title].compactMap { $0 }.joined(separator: " › ")).font(.caption).foregroundColor(.quiet)
                             }
                             Spacer()
                         }

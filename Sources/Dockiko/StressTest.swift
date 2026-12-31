@@ -58,16 +58,16 @@ enum StressTest {
             return state.section
         }
         settings.change { $0.myDock.entries = [.app("/System/Applications/Mail.app")]; $0.myDock.iconSize = 48 }
-        print("click on an icon: \(click(460, fromTop: 139)), on the bar beside it: \(click(460 + 21, fromTop: 139))")
+        print("click on an icon: \(click(553, fromTop: 130)), on the bar beside it: \(click(553 + 21, fromTop: 130))")
         let paths = ["Mail", "Notes", "Maps", "Music", "Home"].map { "/System/Applications/\($0).app" }
         settings.change { $0.myDock.entries = paths.map(DockEntry.app) }
         wait(0.6)
         let side = min(48 * 0.72, 128), spots = DockRow.spots(settings.values.myDock.entries, side: side, spacing: settings.values.myDock.spacing)
-        func x(_ n: Int) -> Double { 460 - spots.length / 2 + (spots.tiles[n].lowerBound + spots.tiles[n].upperBound) / 2 }
+        func x(_ n: Int) -> Double { 553 - spots.length / 2 + (spots.tiles[n].lowerBound + spots.tiles[n].upperBound) / 2 }
         func order() -> String { settings.values.myDock.entries.map(\.name).joined(separator: " ") }
         /// Drags inside the program itself, step by step, `up` points higher at the end.
         func drag(_ from: Int, to: Int, up: Double = 0) {
-            let start = NSPoint(x: x(from), y: window.frame.height - 139), view = window.contentView?.hitTest(start)
+            let start = NSPoint(x: x(from), y: window.frame.height - 130), view = window.contentView?.hitTest(start)
             func send(_ kind: NSEvent.EventType, _ at: NSPoint, _ body: (NSEvent) -> Void) {
                 if let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { body(event) }
@@ -88,14 +88,14 @@ enum StressTest {
         // The small mark under a slider puts it back to normal, and only the mark does.
         state.show(.myDock, .icons)
         settings.change { $0.myDock.iconSize = 90 }
-        _ = click(407, fromTop: 340); let beside = settings.values.myDock.iconSize
-        _ = click(407, fromTop: 326)
+        _ = click(547, fromTop: 328); let beside = settings.values.myDock.iconSize
+        _ = click(547, fromTop: 317)
         print("the mark under the slider: 90 → \(settings.values.myDock.iconSize), a click below it: \(beside)")
         state.show(.myDock, .apps); wait(0.4)
         let theme = settings.values.myDock.theme
         settings.change { $0.myDock.theme = theme == .night ? .sun : .night }
-        _ = click(60, fromTop: 87)
-        print("click on Undo: \(settings.values.myDock.theme == theme ? "undone" : "NOTHING HAPPENED: \(settings.canUndo) \(String(describing: window.contentView?.hitTest(NSPoint(x: 60, y: window.frame.height - 87))))")")
+        _ = click(262, fromTop: 84)
+        print("click on Undo: \(settings.values.myDock.theme == theme ? "undone" : "NOTHING HAPPENED: \(settings.canUndo) \(String(describing: window.contentView?.hitTest(NSPoint(x: 262, y: window.frame.height - 84))))")")
     }
 
     /// `--mouse-test`: moves of the mouse made inside the program (never the real one) along My Dock, at every side.

@@ -212,14 +212,14 @@ struct LooksGrid: View {
         if !turnsOn {
             HStack {
                 Button { save() } label: { Label(L("Save this look…"), systemImage: "plus") }.disabled(isFull)
-                InfoButton(text: isFull ? L("At most %@ own looks. Right-click one to remove it.", "\(DockLook.maxOwn)")
-                           : L("Keeps the look of My Dock now: theme, colours, shape and effect. Right-click your own look to rename or remove it."))
+                    .explained(isFull ? L("At most %@ own looks. Right-click one to remove it.", "\(DockLook.maxOwn)")
+                               : L("Keeps the look of My Dock now under a name. Right-click your own look to rename or remove it."))
                 Spacer()
                 Menu {
                     Button(L("Save my looks in a file…")) { LooksFile.export() }.disabled(settings.values.myLooks.isEmpty)
                     Button(L("Import looks…")) { LooksFile.importLooks() }.disabled(isFull)
                 } label: { Label(L("More"), systemImage: "ellipsis.circle").labelStyle(.titleAndIcon) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .pillMenu().explained(L("Keep or share your looks as a file."))
             }
         }
     }
