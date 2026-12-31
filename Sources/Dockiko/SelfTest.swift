@@ -566,6 +566,17 @@ enum SelfTest {
             check("\(kind) glass keeps its effect, also see-through and without blur", drawn.opacity == 1 && drawn.blur && !MyDockBackground.drawn(glass, calm: true).blur)
         }
         check("the Trash has five levels, from empty to heaped", [0, 1, 9, 10, 49, 50, 199, 200, 90_000].map { TrashLevel(count: $0).rawValue } == [0, 1, 1, 2, 2, 3, 3, 4, 4])
+        var mixes = Set<Data?>(), tooHigh = 0, kinds = Set<Rubbish.Kind>()
+        for seed in 1...30 as ClosedRange<UInt64> {
+            var one = Rubbish(seed: seed), again = Rubbish(seed: seed)
+            let low = one.pile(top: 0.24), high = again.pile(top: 0.8)
+            // What was in it stays when more comes in.
+            if low.isEmpty || !low.allSatisfy({ piece in high.contains { $0.at == piece.at && $0.kind == piece.kind && $0.colour == piece.colour } }) { tooHigh += 1 }
+            tooHigh += one.heap().filter { $0.at.y + $0.size * 0.65 > 1.01 }.count
+            kinds.formUnion(high.map(\.kind))
+        }
+        for seed in 1...3 as ClosedRange<UInt64> { TrashPicture.newMix(seed); mixes.insert(TrashPicture.image(.half).tiffRepresentation) }
+        check("rubbish: every bin another mix, what is in it stays, nothing cut off (\(tooHigh) wrong)", tooHigh == 0 && kinds.count == Rubbish.Kind.allCases.count && (!DockGlass.isPossible || mixes.count == 3))
         check("every level has a picture of its own", !DockGlass.isPossible || Set(TrashLevel.allCases.map { TrashPicture.image($0).tiffRepresentation }).count == 5)
         let bin = FileManager.default.temporaryDirectory.appendingPathComponent("dockiko-bin-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)

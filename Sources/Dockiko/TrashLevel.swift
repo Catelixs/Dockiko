@@ -40,7 +40,10 @@ final class TrashState: ObservableObject {
         #endif
         watch()
         let found = Trash.url.map { Self.count(in: $0.path) } ?? 0
-        if found != count { count = found }
+        if found != count {
+            if found == 0 { TrashPicture.newMix() }
+            count = found
+        }
     }
 
     /// The size of a folder on a disk of macOS (APFS) is 32 bytes for each thing in it, and two for the folder itself.
@@ -89,6 +92,13 @@ struct TrashIcon: View {
 enum TrashPicture {
     private static var made: [TrashLevel: NSImage] = [:]
     private static let side = 512
+    /// Which mix lies in the bin: another one after it was emptied.
+    private(set) static var mix = UInt64.random(in: 1...UInt64(UInt32.max))
+
+    static func newMix(_ seed: UInt64 = .random(in: 1...UInt64(UInt32.max))) {
+        mix = seed
+        made = [:]
+    }
 
     static func plain(full: Bool) -> NSImage { NSImage(named: full ? NSImage.trashFullName : NSImage.trashEmptyName) ?? NSImage() }
 
@@ -103,7 +113,7 @@ enum TrashPicture {
 
     private static func draw(_ level: TrashLevel) -> NSImage? {
         guard let empty = bitmap(side, { plain(full: false).draw(in: $0) }), let full = bitmap(side, { plain(full: true).draw(in: $0) }),
-              let bin = empty.cgImage, let paper = paper(empty, full), let inside = contents(level, paper),
+              let bin = empty.cgImage, let paper = paper(empty, full), let inside = contents(level),
               let map = bitmap(side, { _ in
                   guard let cg = NSGraphicsContext.current?.cgContext else { return }
                   // From here everything counts from 0 to 1, from the bottom left.
@@ -116,19 +126,15 @@ enum TrashPicture {
                   cg.clip()
                   cg.draw(inside, in: all)
                   // The wall itself, over what is in it.
-                  cg.setAlpha(0.5)
+                  cg.setAlpha(0.3)
                   cg.draw(bin, in: all)
                   cg.restoreGState()
                   guard level == .nearly || level == .heaped else { return }
                   cg.addPath(aboveFrontEdge)
                   cg.clip()
                   if level == .heaped {
-                      // A second layer behind it, the other way round.
-                      cg.saveGState()
-                      cg.translateBy(x: 0.92, y: 0.2)
-                      cg.scaleBy(x: -0.84, y: 0.84)
-                      cg.draw(paper, in: all)
-                      cg.restoreGState()
+                      var rubbish = Rubbish(seed: mix &+ 7)
+                      for piece in rubbish.heap() { rubbish.draw(piece, in: cg) }
                       cg.draw(paper, in: all)
                   } else {
                       cg.draw(paper, in: all.offsetBy(dx: 0, dy: -0.045))
@@ -174,29 +180,19 @@ enum TrashPicture {
         return out.cgImage
     }
 
-    /// What is in it, as seen through dull plastic: the same paper in rows from the bottom up, blurred.
-    private static func contents(_ level: TrashLevel, _ paper: CGImage) -> CGImage? {
-        let rows = [0, 2, 4, 6, 6][level.rawValue]
+    /// What is in it, as seen through dull plastic: a little blurred.
+    private static func contents(_ level: TrashLevel) -> CGImage? {
         let sharp = bitmap(side) { all in
             guard let cg = NSGraphicsContext.current?.cgContext else { return }
-            for row in (0..<rows).reversed() {
-                // The paper is at 0.15 to 0.85 of its picture, 0.78 to 0.93 high. Every row starts somewhere else, and every
-                // other one is the other way round, so nobody sees that it is the same paper.
-                let turned = row % 2 == 1, start = [0.0, 0.3, 0.5, 0.15, 0.42, 0.62][row]
-                for x in [start, start - 0.66] {
-                    cg.saveGState()
-                    cg.scaleBy(x: all.width, y: all.height)
-                    cg.translateBy(x: turned ? x + 1 : x, y: Double(row) * 0.108 - 0.69)
-                    cg.scaleBy(x: turned ? -1 : 1, y: 1)
-                    cg.draw(paper, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-                    cg.restoreGState()
-                }
-            }
+            cg.scaleBy(x: all.width, y: all.height)
+            var rubbish = Rubbish(seed: mix)
+            let pieces = rubbish.pile(top: [0, 0.24, 0.45, 0.72, 0.8][level.rawValue])
+            for piece in pieces.reversed() { rubbish.draw(piece, in: cg) }
         }
         guard let made = sharp?.cgImage, let blur = CIFilter(name: "CIGaussianBlur") else { return nil }
-        let image = CIImage(cgImage: made).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.7])
+        let image = CIImage(cgImage: made)
         blur.setValue(image, forKey: kCIInputImageKey)
-        blur.setValue(9, forKey: kCIInputRadiusKey)
+        blur.setValue(2.5, forKey: kCIInputRadiusKey)
         return blur.outputImage.flatMap { CIContext().createCGImage($0, from: image.extent) }
     }
 
